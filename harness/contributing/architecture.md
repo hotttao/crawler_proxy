@@ -1,5 +1,7 @@
 # 架构
 
+> 当前独立仓库适配说明见 [harness README](../README.md)：模块前缀使用 `media_harness`，原 media_agent 示例和专用命令不表示本仓库已有对应运行设施。
+
 本文档定义基于 Hertz 的 Go web 服务的架构规则。
 
 ## Coding Agent 工作流

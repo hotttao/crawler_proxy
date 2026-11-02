@@ -16,7 +16,7 @@
 //	    "gorm.io/gen"
 //	    "gorm.io/gorm"
 //
-//	    "media_agent/<service>/biz/dal/model"
+//	    "media_harness/<service>/biz/dal/model"
 //	)
 //
 //	func main() {

@@ -1,5 +1,7 @@
 # 配置管理
 
+> 当前独立仓库适配说明见 [harness README](../README.md)：模块前缀使用 `media_harness`，原 media_agent 示例和专用命令不表示本仓库已有对应运行设施。
+
 本文档定义 workspace 级共享配置的 schema 规则与变更流程。
 
 配置 schema 由 `idl/config/config.proto` 用 Protobuf 约束，跨服务共享。生成产物在 `hertz_gen/config/`（`media_agent/hertz_gen/config/config.pb.go`）。

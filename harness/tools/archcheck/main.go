@@ -63,7 +63,11 @@ func main() {
 		fail("find repo root: %v", err)
 	}
 
-	modulePath, err := goModulePath(root)
+	wd, err := os.Getwd()
+	if err != nil {
+		fail("working directory: %v", err)
+	}
+	modulePath, err := goModulePath(wd)
 	if err != nil {
 		fail("read go module path: %v", err)
 	}
@@ -95,6 +99,9 @@ func main() {
 
 			if isInternal {
 				toRel = normalizeArchPath(relDir(root, to.Dir))
+			} else if strings.HasPrefix(imp, "media_harness/hertz_gen/") || strings.HasPrefix(imp, "media_harness/hertz_infra/") {
+				toRel = strings.TrimPrefix(imp, "media_harness/")
+				isInternal = true
 			}
 
 			violations = append(violations, checkLayerRules(from, fromRel, imp, toRel, isInternal)...)
@@ -285,6 +292,7 @@ func hertzArchitectureRules() []Rule {
 
 func hertzSiblingRules() []SiblingRule {
 	return []SiblingRule{
+		{Name: "no-cross-domain-feature", Comment: "domain features must not import each other", LayerPrefix: "biz/domain"},
 		{
 			Name:        "no-cross-service-feature",
 			Comment:     "service feature packages must not import other service feature packages; use workflow for cross-feature orchestration",

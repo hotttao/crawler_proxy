@@ -1,5 +1,7 @@
 # IDL 与 Protobuf 约束指南
 
+> 当前独立仓库适配说明见 [harness README](../README.md)：模块前缀使用 `media_harness`，原 media_agent 示例和专用命令不表示本仓库已有对应运行设施。
+
 > 适用项目：所有基于 Hertz 的 Go 微服务
 > 适用对象：负责修改 IDL、生成代码、HTTP 注解的 Coding Agent
 > 核心目标：IDL 是 API 形态的唯一源；生成路径由 `go_package` 决定；双重 HTTP 注解不可遗漏；禁止手改生成产物

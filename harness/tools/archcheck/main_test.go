@@ -58,3 +58,46 @@ func TestArchitectureCLIInWorkspace(t *testing.T) {
 		})
 	}
 }
+
+// The parent repository has no go.mod/go.work yet; shared modules are not in
+// the service's go list ./... output, but must still obey layer boundaries.
+func TestStandaloneServiceRejectsSharedDTOAndSiblingDomain(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "archcheck")
+	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%s %v", out, err)
+	}
+	for _, tc := range []struct{ target, rule string }{
+		{"media_harness/hertz_gen/model/example", "domain-must-not-import-outer-layers"},
+		{"media_harness/worker/biz/domain/credential", "no-cross-domain-feature"},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			root := t.TempDir()
+			files := map[string]string{
+				"worker/go.mod":                              "module media_harness/worker\ngo 1.26.3\nrequire media_harness/hertz_gen v0.0.0\nreplace media_harness/hertz_gen => ../hertz_gen\n",
+				"hertz_gen/go.mod":                           "module media_harness/hertz_gen\ngo 1.26.3\n",
+				"hertz_gen/model/example/example.go":         "package example\n",
+				"worker/biz/domain/task/task.go":             "package task\nimport _ \"" + tc.target + "\"\n",
+				"worker/biz/domain/credential/credential.go": "package credential\n",
+			}
+			for name, data := range files {
+				path := filepath.Join(root, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+				t.Fatalf("%s %v", out, err)
+			}
+			cmd := exec.Command(binary)
+			cmd.Dir = filepath.Join(root, "worker")
+			cmd.Env = append(os.Environ(), "GOWORK=off")
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), tc.rule) {
+				t.Fatalf("expected %s: %s %v", tc.rule, out, err)
+			}
+		})
+	}
+}

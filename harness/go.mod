@@ -1,3 +1,3 @@
-module media_agent/harness
+module media_harness/harness
 
 go 1.26.3
