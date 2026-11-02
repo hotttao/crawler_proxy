@@ -1,0 +1,72 @@
+# crawler_proxy 实现规格
+状态：设计基线；默认本地部署。范围跨 proxy、Pro、浏览器扩展和 media_agent 接入。
+
+## 部署与身份
+DEPLOYMENT_MODE=local|media_agent，默认 local。local 固定 owner_id=local，不调用 media_agent；默认仅监听 127.0.0.1。认证来源在部署时固定，集成模式身份验证失败绝不回退 local。local 不支持不受信任多人共享网络；跨机器访问须显式配置部署入口，不默认为公网匿名服务。
+集成模式通过 media_agent 现有身份边界取得验证后的 user_id。实现前核对签发者、接收方、签名/有效期及代理用户语义；不得信任裸 X-User-ID，也不能拿 workspace 或服务账号替代个人。此集成协议未验证前启动集成模式应报配置错误。
+
+## 技术选型与分层
+proxy 使用 Go + Hertz，采集适配脚本使用 Python。架构依据 media_agent/harness/contributing/architecture.md、idl.md、config.md。Python 是复用 Pro 的执行依赖，不是 Web 层的语言约束。
+新增服务位于当前仓库 crawler_proxy/，不加入 media_agent workspace。遵循当前 harness/ 的 Go/Hertz 规范；生成代码及配置在本仓库维护，不依赖兄弟 media_agent checkout 或其 go.work。所需公共 Go 模块须明确版本化依赖，不能以开发机绝对路径 replace。Pro 路径在部署时配置。media_agent 经版本化 HTTP 协议调用；新服务功能验收并切换调用入口后停用旧 media_crawler，迁移完成前保留回退入口。
+
+目录映射：
+- idl/crawler_proxy/*.proto：HTTP 契约，包含 api.* 与 google.api.http 双注解。
+- hertz_gen/model/crawler_proxy、hertz_gen/crawler_proxy：生成 DTO/client，禁止手工修改。
+- crawler_proxy/biz/{handler,router,middleware,domain,service,policy,workflow,dal,shared}：按 harness 分层；不创建无实际逻辑的空包。
+- crawler_proxy/biz/workflow/collect.go：串行调度与采集编排；进程启动、等待和退出处理就近放在同包 runner.go，不建立单实现的通用执行框架。
+- crawler_proxy/biz/dal/{model,repo} 与 migrations/：GORM 持久化、SQL-first golang-migrate；使用 GORM Gen 时按迁移重新生成 query。
+- crawler_proxy/script/：薄 Python 适配入口、商品解析及对应测试；不包含用户管理、Web 框架或 proxy 数据库访问。
+- crawler_proxy/main.go：装配；conf/local.yaml 与部署配置由 hertz_infra/config 加载。
+
+handler 只做绑定、Command 转换与响应映射；领域对象无 JSON/ORM tag；service 不依赖生成 DTO、具体 DAL 或其他 service。跨领域和外部副作用归 workflow；只有 DAL 访问数据库。外部 media_agent client 按 biz/shared/client 规则装配。一次性逻辑内联，不预建 Provider 注册框架。
+
+Go/Python 进程协议采用单次 stdin JSON 输入和私有结果文件输出，无额外监听端口、RPC 或 Python 常驻服务。输入包含 protocol_version=1、job_id、platform、operation、params、Cookie 及任务目录；Cookie 仅存在管道与执行内存。输出包含 protocol_version、status、items、partial、error_code；Go 在接收边界解析一次。日志走 stderr，与结果分离。非零退出或缺失结果文件标记 engine_error，绝不从 stdout 文本猜测成功。
+
+## 存储
+首版统一 PostgreSQL；local 部署通过 Compose 启动独立数据库，无需 media_agent 登录或其数据库。使用 GORM 和 golang-migrate 的版本化 SQL 迁移，不使用 AutoMigrate。暂不支持 SQLite，避免双数据库适配。devices、credentials、pairing_codes、jobs、results、checkpoints 字段定义见下述完整约束：
+- devices：id UUID PK，owner_id text，token_hash text，status active/revoked。
+- credentials：id UUID PK，owner_id text，device_id UUID，platform text，encrypted_cookie bytes，status active/invalid/revoked，updated_at UTC；设备平台最多一个 active 引用。
+- pairing_codes：code_hash PK，owner_id，expires_at，consumed_at nullable；原子消费。
+- jobs：id UUID PK，owner_id，credential_id，platform，operation，params JSON，status，error_code nullable，partial bool，created_at/finished_at；索引 owner_id+created_at、status+created_at。
+- results：job_id+item_index PK，kind，payload JSON；checkpoints：id PK，job_id，artifact_path。
+凭据加密密钥 local 首次生成并存放权限 0600 的本地密钥文件；集成部署从配置加载。任何模式不得明文持久化 Cookie。JSON 参数、响应和日志不得含 Cookie。数据库查询按 owner_id 定位资源；结果/检查点关联任务归属，不跨用户共享去重。
+
+## API 契约
+所有路由前缀 /v1。外部数据仅在 HTTP/WS/worker 结果边界解析一次，内部使用 Command/领域类型。归属检查是业务授权而非重复格式校验。
+| 方法与路径 | 输入 | 输出 |
+|---|---|---|
+| GET /capabilities | 无 | 实际平台操作组合及产品解析支持 |
+| POST /pairing-codes | 已确定 Owner | code、expires_at，默认 5 分钟 |
+| POST /devices/pair | code | device_id、仅返回一次的 device_token |
+| DELETE /devices/{id} | 本人设备 | 204；撤销令牌及该设备凭据并取消任务 |
+| PUT /device/credentials/{platform} | 设备 Bearer + cookie 字符串 | credential_id、status，无原文 |
+| GET /credentials | Owner | 本人凭据 ID、平台、设备、状态 |
+| DELETE /credentials/{id} | 本人凭据 | 204 |
+| POST /jobs | platform、operation、credential_id、params | 202 {job_id,status} |
+| GET /jobs | limit 默认20 最大100、offset | 本人列表 |
+| GET /jobs/{id} | 本人 ID | 状态、partial、error_code |
+| GET /jobs/{id}/results | 分页 | items、total |
+| GET /jobs/{id}/export | format=json/csv | 本人结果下载 |
+| POST /jobs/{id}/cancel | 无 | 当前状态 |
+| GET /health | 无 | 健康状态，无凭据/连接详情 |
+params 包括 keywords、urls、comments、sub_comments、max_items、start_page、checkpoint_id、hot_search_max_items、hot_search_per_item_count。依操作校验必填；未知组合返回 unsupported_operation。客户端不能指定账号来源、内部 URL、数据库或路径。
+错误响应 {code,message,request_id}：401 身份缺失，404 资源不属于本人或不存在，422 参数/操作无效，409 凭据状态不可用，503 依赖不可用。worker 错误归为 credential_invalid、platform_unavailable、parse_error、engine_error；禁止原样暴露异常 Cookie。
+
+## 设备与凭据流程
+用户在本机页面或集成身份入口生成绑定码；扩展交换一次后保存设备令牌并上传 Cookie。首次版本采用上传 HTTP，不复制原桥的全部 WS 拉取协议；扩展采集代码复用，后台更新触发上传。配对事务原子消费 code 并写 devices。上传入口认证设备，workflow 在本地事务检查设备仍有效并更新所属平台凭据。离线状态只表示无法刷新，不使已保存凭据失效。撤销本地事务更新设备/凭据；提交后取消关联 queued/running 任务。失败可再次调用撤销，返回当前状态并再次处理仍在运行的关联任务，不建事件总线。
+local 绑定码入口只对本机使用者开放；写入口校验允许的 Origin，拒绝跨站页面调用。扩展通过绑定后的设备令牌上传；无需 media_agent 登录。
+
+## 执行与最小改动
+单实例 Go 服务、一个串行执行 worker，加一个串行调度循环扫描 jobs。任务进程按 job_id 建私有目录，环境使用白名单；不继承公共数据库账号配置。通过 stdin 管道传 Cookie，禁止命令行、环境变量、日志传递。worker 结束关闭管道并清理临时凭据；结果文件只含结构化采集数据，不混 stdout。
+Pro 优先增加三个明确适配口：任务专属账号注入、输出目录/存储注入、原始视频详情获取。适配范围以探针结果为准，若需大规模修改，先更新设计再实现。禁止未知账号来源静默回退。独立进程不允许读取公共 Cookie 文件；运行环境只挂载代码和本任务数据，不挂载其他用户凭据目录。可信内核共享宿主运行不等于恶意代码隔离。
+重启将 running/cancelling 标记 interrupted，queued 继续。没有自动任务级重试，无分布式租约。取消 queued 直接结束；running 先 cancelling，发 SIGTERM，默认5秒后 SIGKILL，退出后 cancelled。状态更新使用终态条件约束，晚到完成不得覆盖取消终态。检查点必须来自本人同平台同操作任务，路径由服务端生成。
+
+## 商品能力
+operation=video_products 仅抖音。输入视频 ID、完整链接或分享文本；提取并解析合法抖音分享跳转，限制跳转次数5，拒绝非平台域和私网目标，Cookie 不附加到任意分享跳转地址。复用 Pro 签名请求原始详情，移植 origin/dy-only 6b3c068 的 extractor 并遍历 extra 全部商品。输出 aweme_id、has_product、products[]，元素含 product_id、promotion_id、title、elastic_title、image_uri、四级 category、price_raw、price_unit nullable、observed_at。未知单位不换算；解析错误与无商品区别返回。不启动持久浏览器、不扫码、不调用旧 db_helper。
+
+## 配置与验证
+配置通过 idl/config/config.proto 定义独立 crawler_proxy 配置段，经 make pb-config 生成，再由 conf/local.yaml 映射环境变量。部署模式启动时固定，不允许热切换。local 关闭 Consul 注册/发现、远端配置和外部遥测依赖。配置项包括 DEPLOYMENT_MODE、HOST、PORT、DATABASE_URL、DATA_DIR、COOKIE_KEY_FILE/COOKIE_KEY、PRO_ENGINE_PATH、PRO_PYTHON_PATH、SIGN_SERVER_URL、JOB_TIMEOUT_SECONDS（默认600）、TERMINATE_GRACE_SECONDS（默认5）、允许的 Origin；集成身份配置在协议核对后确定。
+代码实现验收必须包含 A/B Cookie 隔离、local 无登录运行、模式不回退、配对码一次使用、撤销、排队重启、取消、分享输入和多商品/空价格。使用假平台响应测试隔离，不把真实 Cookie 写 fixture。逐平台操作探针形成能力清单。Go 运行 gofmt、go test ./...、make arch-check 及 IDL/Swagger 生成检查；Python 适配脚本运行针对性 pytest 与静态检查，不再建立第二套 Web 服务分层检查。
+
+## 仓库与交付
+当前目录作为 media-harness 父仓库，origin 为 git@gitee.com:media-ai/media-harness.git；已有七个 Git 仓库以 submodule 固定提交管理。新服务与 deploy、docs、harness 在父仓库维护。deploy/init.sh 统一 init/pull/push/status：init 恢复固定提交；pull 快进当前父分支并恢复对应子模块提交；push 先确保子模块提交可由远端取得，再推送父分支，不自动提交工作区。子模块升级是显式操作，不在初始化时追踪上游最新提交。所有代码修改前切至 proxy 分支，禁止强推。

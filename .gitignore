@@ -1,0 +1,17 @@
+# Machine-local agent configuration and credentials
+/.agents/
+/.codex/
+/.aws/
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+# Local runtime state
+/data/
+/logs/
