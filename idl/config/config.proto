@@ -1,0 +1,13 @@
+syntax = "proto3";
+package config;
+option go_package = "media_harness/hertz_gen/config";
+
+message Config {
+  AppConfig app = 1;
+  ServerConfig server = 2;
+  DeploymentConfig deployment = 3;
+}
+message AppConfig { string name = 1; }
+message ServerConfig { string address = 1; }
+// Fixed at process startup; media_agent requires identity integration.
+message DeploymentConfig { string mode = 1; }

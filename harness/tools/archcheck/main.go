@@ -215,6 +215,8 @@ func checkSiblingRules(from GoPackage, fromRel string, imp string, toRel string)
 
 func hertzArchitectureRules() []Rule {
 	return []Rule{
+		{Name: "handler-must-not-import-concrete-dal", Comment: "handlers call services/workflows, not database implementations", FromPrefix: "biz/handler", ToPrefixes: []string{"biz/dal"}, ToImports: []string{"gorm.io", "database/sql"}},
+
 		{
 			Name:       "domain-must-not-import-outer-layers",
 			Comment:    "domain is the stable business core and must not depend on outer layers or Hertz",

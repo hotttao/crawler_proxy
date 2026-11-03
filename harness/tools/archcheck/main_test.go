@@ -101,3 +101,19 @@ func TestStandaloneServiceRejectsSharedDTOAndSiblingDomain(t *testing.T) {
 		})
 	}
 }
+
+func TestHandlerCannotImportDAL(t *testing.T) {
+	from := GoPackage{ImportPath: "media_harness/crawler_proxy/biz/handler/jobs"}
+	violations := checkLayerRules(from, "biz/handler/jobs", "media_harness/crawler_proxy/biz/dal/repo", "biz/dal/repo", true)
+	if len(violations) == 0 {
+		t.Fatal("handler -> concrete repo accepted")
+	}
+	for _, target := range []string{"gorm.io/gorm", "database/sql"} {
+		if len(checkLayerRules(from, "biz/handler/jobs", target, "", false)) == 0 {
+			t.Fatalf("handler -> %s accepted", target)
+		}
+	}
+	if got := checkLayerRules(from, "biz/handler/jobs", "media_harness/crawler_proxy/biz/service/jobs", "biz/service/jobs", true); len(got) != 0 {
+		t.Fatal("handler -> service rejected")
+	}
+}

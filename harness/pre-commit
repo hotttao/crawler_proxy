@@ -3,4 +3,4 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # Never rewrite or re-stage the user's files from a hook.
-make -C harness check
+make check

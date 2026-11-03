@@ -15,3 +15,5 @@ __pycache__/
 # Local runtime state
 /data/
 /logs/
+/crawler_proxy/crawler_proxy
+/crawler_proxy/output/

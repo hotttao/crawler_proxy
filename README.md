@@ -35,3 +35,7 @@ cd media-harness
 - [实施计划](docs/plan/crawler-proxy.md)
 
 `harness/` 当前包含从原工程带来的规范和工具；其中部分工具依赖原 media_agent 的目录结构，不能将其存在视为已完成本仓库适配。
+
+## 开发检查
+
+工具版本及安装方式见 [harness/README.md](harness/README.md)。在仓库根运行 `make generate` 生成配置与 API，`make generation-check` 验证重复生成，`make check` 检查 workspace 的公共模块及所有服务。启动：`cd crawler_proxy && go run .`。

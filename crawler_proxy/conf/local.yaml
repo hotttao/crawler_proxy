@@ -1,0 +1,6 @@
+app:
+  name: crawler-proxy
+server:
+  address: ${SERVER_ADDR:-127.0.0.1:8020}
+deployment:
+  mode: ${DEPLOYMENT_MODE:-local}

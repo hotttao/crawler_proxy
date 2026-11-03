@@ -7,7 +7,7 @@ DEPLOYMENT_MODE=local|media_agent，默认 local。local 固定 owner_id=local�
 
 ## 技术选型与分层
 proxy 使用 Go + Hertz，采集适配脚本使用 Python。架构依据 media_agent/harness/contributing/architecture.md、idl.md、config.md。Python 是复用 Pro 的执行依赖，不是 Web 层的语言约束。
-新增服务位于当前仓库 crawler_proxy/，不加入 media_agent workspace。遵循当前 harness/ 的 Go/Hertz 规范；生成代码及配置在本仓库维护，不依赖兄弟 media_agent checkout 或其 go.work。所需公共 Go 模块须明确版本化依赖，不能以开发机绝对路径 replace。Pro 路径在部署时配置。media_agent 经版本化 HTTP 协议调用；新服务功能验收并切换调用入口后停用旧 media_crawler，迁移完成前保留回退入口。
+新增服务位于当前仓库 crawler_proxy/，不加入 media_agent workspace。遵循当前 harness/ 的 Go/Hertz 分层规范；业务 API 的生成代码及配置后续在本仓库维护，不依赖兄弟 media_agent checkout 或其 go.work。所需公共 Go 模块须明确版本化依赖，不能以开发机绝对路径 replace。Pro 路径在部署时配置。media_agent 经版本化 HTTP 协议调用；新服务功能验收并切换调用入口后停用旧 media_crawler，迁移完成前保留回退入口。
 
 目录映射：
 - idl/crawler_proxy/*.proto：HTTP 契约，包含 api.* 与 google.api.http 双注解。
@@ -16,7 +16,7 @@ proxy 使用 Go + Hertz，采集适配脚本使用 Python。架构依据 media_a
 - crawler_proxy/biz/workflow/collect.go：串行调度与采集编排；进程启动、等待和退出处理就近放在同包 runner.go，不建立单实现的通用执行框架。
 - crawler_proxy/biz/dal/{model,repo} 与 migrations/：GORM 持久化、SQL-first golang-migrate；使用 GORM Gen 时按迁移重新生成 query。
 - crawler_proxy/script/：薄 Python 适配入口、商品解析及对应测试；不包含用户管理、Web 框架或 proxy 数据库访问。
-- crawler_proxy/main.go：装配；conf/local.yaml 与部署配置由 hertz_infra/config 加载。
+- crawler_proxy/main.go：装配；统一由 hertz_infra/config.Load 加载 conf/local.yaml，经生成 Config 类型完成启动校验，再由 hertz_infra/serverhertz 创建 Hertz。
 
 handler 只做绑定、Command 转换与响应映射；领域对象无 JSON/ORM tag；service 不依赖生成 DTO、具体 DAL 或其他 service。跨领域和外部副作用归 workflow；只有 DAL 访问数据库。外部 media_agent client 按 biz/shared/client 规则装配。一次性逻辑内联，不预建 Provider 注册框架。
 
@@ -65,8 +65,11 @@ Pro 优先增加三个明确适配口：任务专属账号注入、输出目录/
 operation=video_products 仅抖音。输入视频 ID、完整链接或分享文本；提取并解析合法抖音分享跳转，限制跳转次数5，拒绝非平台域和私网目标，Cookie 不附加到任意分享跳转地址。复用 Pro 签名请求原始详情，移植 origin/dy-only 6b3c068 的 extractor 并遍历 extra 全部商品。输出 aweme_id、has_product、products[]，元素含 product_id、promotion_id、title、elastic_title、image_uri、四级 category、price_raw、price_unit nullable、observed_at。未知单位不换算；解析错误与无商品区别返回。不启动持久浏览器、不扫码、不调用旧 db_helper。
 
 ## 配置与验证
-配置通过 idl/config/config.proto 定义独立 crawler_proxy 配置段，经 make pb-config 生成，再由 conf/local.yaml 映射环境变量。部署模式启动时固定，不允许热切换。local 关闭 Consul 注册/发现、远端配置和外部遥测依赖。配置项包括 DEPLOYMENT_MODE、HOST、PORT、DATABASE_URL、DATA_DIR、COOKIE_KEY_FILE/COOKIE_KEY、PRO_ENGINE_PATH、PRO_PYTHON_PATH、SIGN_SERVER_URL、JOB_TIMEOUT_SECONDS（默认600）、TERMINATE_GRACE_SECONDS（默认5）、允许的 Origin；集成身份配置在协议核对后确定。
+配置通过 idl/config/config.proto 定义当前使用的 app、server、deployment 配置结构，业务配置按需增加，经 make pb-config 生成，再由 conf/local.yaml 映射环境变量。部署模式启动时固定，不允许热切换。local 关闭 Consul 注册/发现、远端配置和外部遥测依赖。配置项包括 DEPLOYMENT_MODE、HOST、PORT、DATABASE_URL、DATA_DIR、COOKIE_KEY_FILE/COOKIE_KEY、PRO_ENGINE_PATH、PRO_PYTHON_PATH、SIGN_SERVER_URL、JOB_TIMEOUT_SECONDS（默认600）、TERMINATE_GRACE_SECONDS（默认5）、允许的 Origin；集成身份配置在协议核对后确定。
 代码实现验收必须包含 A/B Cookie 隔离、local 无登录运行、模式不回退、配对码一次使用、撤销、排队重启、取消、分享输入和多商品/空价格。使用假平台响应测试隔离，不把真实 Cookie 写 fixture。逐平台操作探针形成能力清单。Go 运行 gofmt、go test ./...、make arch-check 及 IDL/Swagger 生成检查；Python 适配脚本运行针对性 pytest 与静态检查，不再建立第二套 Web 服务分层检查。
 
 ## 仓库与交付
 当前目录作为 media-harness 父仓库，origin 为 git@gitee.com:media-ai/media-harness.git；已有七个 Git 仓库以 submodule 固定提交管理。新服务与 deploy、docs、harness 在父仓库维护。deploy/init.sh 统一 init/pull/push/status：init 恢复固定提交；pull 快进当前父分支并恢复对应子模块提交；push 先确保子模块提交可由远端取得，再推送父分支，不自动提交工作区。子模块升级是显式操作，不在初始化时追踪上游最新提交。所有代码修改前切至 proxy 分支，禁止强推。
+
+## 框架检查点（2026-11-03）
+已实现 go.work、配置 Proto/YAML 加载、IDL 生成的健康路由与客户端/OpenAPI、共享最小运行层，以及统一检查与重复生成检查。当前仅 local 可启动；集成身份、Cookie、任务、Python worker 和数据库仍在业务阶段。框架和新服务生成器使用同一套模板与共享模块。

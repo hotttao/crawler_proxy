@@ -43,3 +43,9 @@
 
 ## 仓库初始化进展
 已通过提升权限初始化父仓库 proxy 分支，并登记七个现有子模块；配置身份 tsong <1556824234@qq.com>。合并脚本为 deploy/init.sh，初始化、拉取使用固定子模块版本，推送只发布已有提交。脚本已通过 bash -n 和隔离本地 Git 集成测试，覆盖 init/status/push、固定版本 pull、显式子模块升级及错误参数；本次交付不执行尚未适配的原 media_agent harness 集成测试。
+
+## 2026-11-03 框架进度
+- [x] 当前仓库独立 Go/Hertz module、local 默认配置与健康路由。
+- [x] 本机回环启动及 /health 冒烟验证；config 测试和 archcheck 通过。
+- [x] 配置与健康 API 的真实 IDL 生成链、共享最小运行层、生成器/统一门禁闭环。
+- [ ] 凭据、任务等业务 API 与实现；待框架 review 后进入。
