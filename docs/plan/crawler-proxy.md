@@ -1,24 +1,28 @@
 # crawler_proxy 实施计划
-依据 [spec](../spec/crawler-proxy.md)。目前完成设计文档，尚未修改业务代码。所有阶段按顺序推进，P4 依赖 P2/P3，P5 依赖 P4。
+依据 [spec](../spec/crawler-proxy.md)。框架已完成，个人凭据后端已实现；浏览器扩展和采集任务仍待接入。所有阶段按顺序推进，P4 依赖 P2/P3，P5 依赖 P4。
 
 ## P0 分支与实施探针
 - [ ] 枚举拟修改的独立 Git 仓库，检查工作区、当前分支及已有 proxy 分支；保留用户改动。
 - [ ] 每个需要修改代码的仓库先执行 git checkout -b proxy；若 proxy 已存在则切换该分支，存在冲突先报告，不覆盖。
 - [ ] 父仓库初始化为 media-harness 并使用 proxy 分支；新增服务置于当前目录 crawler_proxy。已有七个仓库登记 submodule；需改动的子模块分别切换 proxy。media_agent 仅在后续实际接入修改时切换其分支。
-- [ ] 审查 media_agent 身份传递契约，确定集成验证接口。
+- [x] 审查 media_agent 身份传递契约，使用公开 /api/auth/me，个人 Token 要求 api.access。
 - [ ] 探针确认七平台实际操作组合、账号注入、结果/检查点输出及原始视频详情扩展点。
 验收：有明确文件清单与能力表；不能通过最小扩展实现的项先回改 spec。
 
 ## P1 服务骨架与本地模式
 - [ ] Go/Hertz 服务骨架、IDL 生成、hertz_infra 配置、GORM/SQL 迁移与两 Domain 仓库；Python 薄适配脚本。
-- [ ] local 默认固定所有者、回环监听、本地密钥文件、健康接口；Compose 提供独立 PostgreSQL 和所需签名服务。
-- [ ] 使用当前目录 harness archcheck；Go/Python 通过单次进程协议交互，不额外建 Python HTTP 服务。
+- [x] local 默认固定所有者、回环监听、本地密钥文件、健康接口；Compose 提供独立 PostgreSQL。
+- [ ] 采集签名服务的运行装配。
+- [x] 使用当前目录 harness archcheck。
+- [ ] Go/Python 单次进程执行协议。
 验收：无 media_agent 依赖可启动，迁移及重启可重复运行。
 
 ## P2 个人凭据
-- [ ] 配对码、设备令牌、上传/列表/撤销；扩展添加服务地址与配对设置。
-- [ ] Cookie 加密及日志排除；撤销任务流程。
-验收：A 设备不能更新 B 凭据；local 无用户登录；配对码不能复用。
+- [x] local 直接上传/列表/撤销，无配对码或设备令牌。
+- [x] 扩展保存本机地址直接同步、自动同步开关；管理页无需配对。
+- [x] Cookie 加密、密钥持久化及日志排除。
+- [ ] 撤销凭据时取消关联任务，随任务阶段接入。
+验收：A 设备不能更新 B 凭据；local 无用户登录与设备配对；固定 Owner 归属不可由请求体覆盖。
 
 ## P3 商品迁移
 - [ ] 从已定位提交移植解析，保留来源说明；适配原始视频详情。
@@ -49,3 +53,19 @@
 - [x] 本机回环启动及 /health 冒烟验证；config 测试和 archcheck 通过。
 - [x] 配置与健康 API 的真实 IDL 生成链、共享最小运行层、生成器/统一门禁闭环。
 - [ ] 凭据、任务等业务 API 与实现；待框架 review 后进入。
+
+## 2026-11-03 个人凭据后端验证
+make check、generation-check 通过。独立临时 PostgreSQL 中执行真实迁移两次及完整凭据生命周期集成测试通过。真实 HTTP 验证配对、上传、元数据查询，并重启验证凭据与密钥持久化；测试服务及数据库容器已清理。当前集成模式仍拒绝启动，未使用真实用户 Cookie。
+
+## local 简化
+用户确认单人本地模式；已取消配对 API 与设备认证，浏览器标识仅作来源，随机加密密钥保留。迁移测试验证旧密文与来源不变。
+
+## 当前服务器模式联调
+
+已提供 conf/server.yaml，8021 独立实例、独立数据库和加密密钥。身份由当前机器 media_agent 校验，唯一索引包含 owner_id。扩展提供服务器模式和个人 Token 输入；管理页 Token 仅在内存使用。local 仍保存在本地数据库，无远程同步。
+
+验证：make check、generation-check、扩展5项测试通过；真实 PostgreSQL 隔离 schema 覆盖历史迁移、加密、两用户共用 browser_id 的上传/列表/撤销隔离（身份上游用测试替身）。真实 media_agent 已验证匿名与无效 Token 拒绝，页面加载无脚本错误；有效真实用户 Token 上传待用户试用。当前未改动 media_agent，不涉及旧采集服务切换。
+
+## 独立前端调整
+
+Go内嵌凭据管理页已撤下；管理入口为ui_crawler。使用当前new_ui工具及media_agent的ui_example模板生成，前端按ui_workflow分层。个人API Token改为ui_crawler/.env服务端读取，浏览器没有Token输入框。先验收独立前端与认证，再接agent_platform plugin。任务/worker实施状态仍为待开发，视图和客户端不代表真实执行完成。

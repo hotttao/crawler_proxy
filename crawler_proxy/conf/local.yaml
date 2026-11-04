@@ -4,3 +4,9 @@ server:
   address: ${SERVER_ADDR:-127.0.0.1:8020}
 deployment:
   mode: ${DEPLOYMENT_MODE:-local}
+database:
+  enabled: true
+  dsn: ${DATABASE_URL:-postgres://crawler:local-crawler@127.0.0.1:15439/crawler_proxy?sslmode=disable}
+  migrate_on_start: true
+credential:
+  key_file: ${COOKIE_KEY_FILE:-../data/cookie.key}

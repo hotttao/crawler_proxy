@@ -1,10 +1,20 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
+	"media_harness/crawler_proxy/biz/dal"
+	credentialrepo "media_harness/crawler_proxy/biz/dal/repo/credential"
+	credentialhandler "media_harness/crawler_proxy/biz/handler/credential"
+	healthhandler "media_harness/crawler_proxy/biz/handler/health"
+	"media_harness/crawler_proxy/biz/middleware"
+	credentialsvc "media_harness/crawler_proxy/biz/service/credential"
+	identityclient "media_harness/crawler_proxy/biz/shared/client"
+	"media_harness/crawler_proxy/biz/shared/secret"
 	"media_harness/hertz_infra/config"
 	"media_harness/hertz_infra/serverhertz"
+	"path/filepath"
 )
 
 func main() {
@@ -14,7 +24,44 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+
+	var credentials *credentialsvc.Service
+	if cfg.GetDatabase().GetEnabled() {
+		db, err := dal.Open(cfg.GetDatabase().GetDsn())
+		if err != nil {
+			log.Fatal(err)
+		}
+		conn, err := db.DB()
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer conn.Close()
+		if cfg.GetDatabase().GetMigrateOnStart() {
+			if err := dal.Migrate("migrations", cfg.GetDatabase().GetDsn()); err != nil {
+				log.Fatal(err)
+			}
+		}
+		repo := credentialrepo.New(db)
+		hasCredentials, err := repo.HasCredentials(context.Background())
+		if err != nil {
+			log.Fatal(err)
+		}
+		cipher, err := secret.LoadCookieCipher(filepath.Clean(cfg.GetCredential().GetKeyFile()), !hasCredentials)
+		if err != nil {
+			log.Fatal(err)
+		}
+		tx := dal.TxRunner{DB: db}
+		credentials = credentialsvc.New(repo, tx, cipher)
+		credentialhandler.Service = credentials
+	}
 	h := serverhertz.New(cfg)
+	if cfg.GetDeployment().GetMode() == "local" {
+		h.Use(middleware.LocalAccess(credentials, cfg.GetServer().GetAddress()))
+	} else {
+		h.Use(middleware.ServerAccess(identityclient.NewIdentity(cfg.GetIdentity().GetBaseUrl(), cfg.GetIdentity().GetDialAddress()), cfg.GetServer().GetPublicOrigin(), credentials != nil))
+	}
+	healthhandler.DeploymentMode = cfg.GetDeployment().GetMode()
+	healthhandler.IdentityURL = cfg.GetIdentity().GetBaseUrl()
 	register(h)
 	log.Printf("%s: mode=%s address=%s", cfg.GetApp().GetName(), cfg.GetDeployment().GetMode(), cfg.GetServer().GetAddress())
 	h.Spin()

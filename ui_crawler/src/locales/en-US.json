@@ -1,0 +1,108 @@
+{
+	"common": {
+		"retry": "Retry",
+		"refresh": "Refresh",
+		"loading": "Loading…",
+		"back": "Back"
+	},
+	"shell": {
+		"workspace": "COLLECTION",
+		"navigation": "Main navigation",
+		"standalone": "Standalone",
+		"title": "Personal media collection",
+		"footer": "Tasks and results belong to the current user"
+	},
+	"auth": {
+		"notVerified": "Not verified",
+		"checking": "Verifying media_agent identity…",
+		"title": "Connect your media_agent account",
+		"description": "Set your personal API token in ui_crawler/.env, restart the frontend server, then retry.",
+		"hint": "The token requires api.access. The local server reads the secret; no browser token form or extension is needed."
+	},
+	"errors": {
+		"unauthorized": "Authentication failed. Check the API token in .env.",
+		"forbidden": "You do not have permission for this operation.",
+		"notReady": "The task API is not connected yet. This operation is unavailable.",
+		"unavailable": "Service unavailable. Check the backend and identity service.",
+		"failed": "Request failed. Check the service and retry."
+	},
+	"jobs": {
+		"title": "Collection tasks",
+		"description": "Start a collection, follow its progress, and inspect the results.",
+		"new": "New task",
+		"empty": "No collection tasks yet",
+		"emptyHint": "Create your first task to start collecting media data.",
+		"id": "Task ID",
+		"platform": "Platform",
+		"operation": "Operation",
+		"status": "Status",
+		"created": "Created",
+		"actions": "Actions",
+		"results": "View results",
+		"cancel": "Cancel task",
+		"confirmCancel": "Cancel this collection? Existing results will be retained.",
+		"total": "{{count}} tasks"
+	},
+	"filters": {
+		"all": "All tasks",
+		"active": "In progress",
+		"succeeded": "Completed",
+		"failed": "Failed"
+	},
+	"platforms": {
+		"dy": "Douyin",
+		"xhs": "Xiaohongshu",
+		"bili": "Bilibili",
+		"ks": "Kuaishou",
+		"wb": "Weibo",
+		"tieba": "Baidu Tieba",
+		"zhihu": "Zhihu"
+	},
+	"operations": {
+		"detail": "Specific content",
+		"search": "Keyword search"
+	},
+	"status": {
+		"queued": "Queued",
+		"running": "Running",
+		"cancelling": "Cancelling",
+		"cancelled": "Cancelled",
+		"succeeded": "Completed",
+		"failed": "Failed",
+		"interrupted": "Interrupted"
+	},
+	"form": {
+		"description": "Select a platform and target, using your own platform credentials.",
+		"targetTitle": "Collection target",
+		"targetHint": "Provide content URLs or search by keyword.",
+		"urls": "Content URLs / IDs",
+		"keywords": "Keywords",
+		"urlsPlaceholder": "One content URL or ID per line",
+		"keywordsPlaceholder": "Enter search keywords",
+		"settings": "Execution settings",
+		"settingsHint": "Credentials are restricted to your own tasks.",
+		"credential": "Platform credential",
+		"chooseCredential": "Select an available credential",
+		"noCredential": "No available credential for this platform. Import platform cookies through the credential API or the optional extension.",
+		"maxItems": "Maximum items",
+		"comments": "Include comments",
+		"submitting": "Submitting…",
+		"submit": "Submit task"
+	},
+	"results": {
+		"title": "Collection results",
+		"description": "Inspect the actual records collected by each task.",
+		"task": "Task {{id}}",
+		"empty": "No records yet",
+		"emptyHint": "Collected content will appear here after execution.",
+		"chooseTask": "Select a collection task",
+		"chooseHint": "Open “View results” from a task to inspect its records.",
+		"goTasks": "Go to tasks",
+		"total": "{{count}} records"
+	},
+	"sections": {
+		"tasks": "COLLECTION / TASKS",
+		"newTask": "COLLECTION / NEW TASK",
+		"results": "COLLECTION / RESULTS"
+	}
+}

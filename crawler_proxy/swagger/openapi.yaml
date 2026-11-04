@@ -3,7 +3,7 @@
 
 openapi: 3.0.3
 info:
-    title: HealthService API
+    title: ""
     version: 0.0.1
 paths:
     /health:
@@ -24,8 +24,121 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/credentials:
+        get:
+            tags:
+                - CredentialService
+            operationId: CredentialService_ListCredentials
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/CredentialList'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/credentials/{id}:
+        delete:
+            tags:
+                - CredentialService
+            operationId: CredentialService_RevokeCredential
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Empty'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/credentials/{platform}:
+        put:
+            tags:
+                - CredentialService
+            operationId: CredentialService_UploadCredential
+            parameters:
+                - name: platform
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UploadRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/CredentialView'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/me:
+        get:
+            tags:
+                - CredentialService
+            operationId: CredentialService_GetIdentity
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/IdentityView'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
 components:
     schemas:
+        CredentialList:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/CredentialView'
+        CredentialView:
+            type: object
+            properties:
+                id:
+                    type: string
+                platform:
+                    type: string
+                status:
+                    type: string
+                browser_id:
+                    type: string
+                updated_at:
+                    type: string
+        Empty:
+            type: object
+            properties: {}
         GoogleProtobufAny:
             type: object
             properties:
@@ -38,6 +151,15 @@ components:
             type: object
             properties:
                 status:
+                    type: string
+                deployment_mode:
+                    type: string
+                identity_url:
+                    type: string
+        IdentityView:
+            type: object
+            properties:
+                id:
                     type: string
         Status:
             type: object
@@ -55,5 +177,16 @@ components:
                         $ref: '#/components/schemas/GoogleProtobufAny'
                     description: A list of messages that carry the error details.  There is a common set of message types for APIs to use.
             description: 'The `Status` type defines a logical error model that is suitable for different programming environments, including REST APIs and RPC APIs. It is used by [gRPC](https://github.com/grpc). Each `Status` message contains three pieces of data: error code, error message, and error details. You can find out more about this error model and how to work with it in the [API Design Guide](https://cloud.google.com/apis/design/errors).'
+        UploadRequest:
+            type: object
+            properties:
+                platform:
+                    type: string
+                cookie:
+                    type: string
+                browser_id:
+                    type: string
+                    description: Optional source metadata. This is not an authentication token.
 tags:
+    - name: CredentialService
     - name: HealthService

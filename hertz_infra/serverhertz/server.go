@@ -8,5 +8,5 @@ import (
 
 // New consumes configuration already validated at the startup boundary.
 func New(cfg *configpb.Config) *server.Hertz {
-	return server.Default(server.WithHostPorts(cfg.GetServer().GetAddress()))
+	return server.Default(server.WithHostPorts(cfg.GetServer().GetAddress()), server.WithMaxRequestBodySize(128<<10))
 }

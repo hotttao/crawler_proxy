@@ -6,8 +6,20 @@ message Config {
   AppConfig app = 1;
   ServerConfig server = 2;
   DeploymentConfig deployment = 3;
+  DatabaseConfig database = 4;
+  CredentialConfig credential = 5;
+  IdentityConfig identity = 6;
 }
 message AppConfig { string name = 1; }
-message ServerConfig { string address = 1; }
+message ServerConfig { string address = 1; string public_origin = 2; }
 // Fixed at process startup; media_agent requires identity integration.
 message DeploymentConfig { string mode = 1; }
+
+message DatabaseConfig {
+ bool enabled = 1;
+ string dsn = 2;
+ bool migrate_on_start = 3;
+}
+message CredentialConfig { string key_file = 1; }
+
+message IdentityConfig { string base_url = 1; string dial_address = 2; }

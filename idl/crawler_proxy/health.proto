@@ -10,4 +10,4 @@ service HealthService {
   }
 }
 message HealthRequest {}
-message HealthResponse { string status = 1; }
+message HealthResponse { string status = 1; string deployment_mode = 2; string identity_url = 3; }

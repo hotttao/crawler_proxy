@@ -3,7 +3,7 @@
 
 ## 部署与身份
 DEPLOYMENT_MODE=local|media_agent，默认 local。local 固定 owner_id=local，不调用 media_agent；默认仅监听 127.0.0.1。认证来源在部署时固定，集成模式身份验证失败绝不回退 local。local 不支持不受信任多人共享网络；跨机器访问须显式配置部署入口，不默认为公网匿名服务。
-集成模式通过 media_agent 现有身份边界取得验证后的 user_id。实现前核对签发者、接收方、签名/有效期及代理用户语义；不得信任裸 X-User-ID，也不能拿 workspace 或服务账号替代个人。此集成协议未验证前启动集成模式应报配置错误。
+集成模式通过 media_agent 现有身份边界取得验证后的 user_id。实现前核对签发者、接收方、签名/有效期及代理用户语义；不得信任裸 X-User-ID，也不能拿 workspace 或服务账号替代个人。当前已核对 /api/auth/me，使用业务 User.id，配置及验证见 crawler_proxy/server-mode.md。
 
 ## 技术选型与分层
 proxy 使用 Go + Hertz，采集适配脚本使用 Python。架构依据 media_agent/harness/contributing/architecture.md、idl.md、config.md。Python 是复用 Pro 的执行依赖，不是 Web 层的语言约束。
@@ -23,10 +23,8 @@ handler 只做绑定、Command 转换与响应映射；领域对象无 JSON/ORM 
 Go/Python 进程协议采用单次 stdin JSON 输入和私有结果文件输出，无额外监听端口、RPC 或 Python 常驻服务。输入包含 protocol_version=1、job_id、platform、operation、params、Cookie 及任务目录；Cookie 仅存在管道与执行内存。输出包含 protocol_version、status、items、partial、error_code；Go 在接收边界解析一次。日志走 stderr，与结果分离。非零退出或缺失结果文件标记 engine_error，绝不从 stdout 文本猜测成功。
 
 ## 存储
-首版统一 PostgreSQL；local 部署通过 Compose 启动独立数据库，无需 media_agent 登录或其数据库。使用 GORM 和 golang-migrate 的版本化 SQL 迁移，不使用 AutoMigrate。暂不支持 SQLite，避免双数据库适配。devices、credentials、pairing_codes、jobs、results、checkpoints 字段定义见下述完整约束：
-- devices：id UUID PK，owner_id text，token_hash text，status active/revoked。
-- credentials：id UUID PK，owner_id text，device_id UUID，platform text，encrypted_cookie bytes，status active/invalid/revoked，updated_at UTC；设备平台最多一个 active 引用。
-- pairing_codes：code_hash PK，owner_id，expires_at，consumed_at nullable；原子消费。
+首版统一 PostgreSQL；local 部署通过 Compose 启动独立数据库，无需 media_agent 登录或其数据库。使用 GORM 和 golang-migrate 的版本化 SQL 迁移，不使用 AutoMigrate。暂不支持 SQLite，避免双数据库适配。credentials、jobs、results、checkpoints 字段定义见下述完整约束：
+- credentials：id UUID PK，owner_id text，device_id UUID（历史物理列名，现为 browser_id），platform text，encrypted_cookie bytes，status active/invalid/revoked，updated_at UTC；同来源平台最多一个 active 引用。
 - jobs：id UUID PK，owner_id，credential_id，platform，operation，params JSON，status，error_code nullable，partial bool，created_at/finished_at；索引 owner_id+created_at、status+created_at。
 - results：job_id+item_index PK，kind，payload JSON；checkpoints：id PK，job_id，artifact_path。
 凭据加密密钥 local 首次生成并存放权限 0600 的本地密钥文件；集成部署从配置加载。任何模式不得明文持久化 Cookie。JSON 参数、响应和日志不得含 Cookie。数据库查询按 owner_id 定位资源；结果/检查点关联任务归属，不跨用户共享去重。
@@ -36,10 +34,7 @@ Go/Python 进程协议采用单次 stdin JSON 输入和私有结果文件输出�
 | 方法与路径 | 输入 | 输出 |
 |---|---|---|
 | GET /capabilities | 无 | 实际平台操作组合及产品解析支持 |
-| POST /pairing-codes | 已确定 Owner | code、expires_at，默认 5 分钟 |
-| POST /devices/pair | code | device_id、仅返回一次的 device_token |
-| DELETE /devices/{id} | 本人设备 | 204；撤销令牌及该设备凭据并取消任务 |
-| PUT /device/credentials/{platform} | 设备 Bearer + cookie 字符串 | credential_id、status，无原文 |
+| PUT /credentials/{platform} | cookie、可选 browser_id | 凭据元数据，无原文 |
 | GET /credentials | Owner | 本人凭据 ID、平台、设备、状态 |
 | DELETE /credentials/{id} | 本人凭据 | 204 |
 | POST /jobs | platform、operation、credential_id、params | 202 {job_id,status} |
@@ -52,9 +47,8 @@ Go/Python 进程协议采用单次 stdin JSON 输入和私有结果文件输出�
 params 包括 keywords、urls、comments、sub_comments、max_items、start_page、checkpoint_id、hot_search_max_items、hot_search_per_item_count。依操作校验必填；未知组合返回 unsupported_operation。客户端不能指定账号来源、内部 URL、数据库或路径。
 错误响应 {code,message,request_id}：401 身份缺失，404 资源不属于本人或不存在，422 参数/操作无效，409 凭据状态不可用，503 依赖不可用。worker 错误归为 credential_invalid、platform_unavailable、parse_error、engine_error；禁止原样暴露异常 Cookie。
 
-## 设备与凭据流程
-用户在本机页面或集成身份入口生成绑定码；扩展交换一次后保存设备令牌并上传 Cookie。首次版本采用上传 HTTP，不复制原桥的全部 WS 拉取协议；扩展采集代码复用，后台更新触发上传。配对事务原子消费 code 并写 devices。上传入口认证设备，workflow 在本地事务检查设备仍有效并更新所属平台凭据。离线状态只表示无法刷新，不使已保存凭据失效。撤销本地事务更新设备/凭据；提交后取消关联 queued/running 任务。失败可再次调用撤销，返回当前状态并再次处理仍在运行的关联任务，不建事件总线。
-local 绑定码入口只对本机使用者开放；写入口校验允许的 Origin，拒绝跨站页面调用。扩展通过绑定后的设备令牌上传；无需 media_agent 登录。
+## 本地凭据流程
+local 固定归属为 local，不登录、不配对、不验证设备令牌。扩展保存本机地址后直接同步；browser_id 只是来源标签。所有浏览器属于同一个人；普通跨站网页禁止调用，扩展 Origin 仅允许上传。media_agent 模式已接入 /api/auth/me；身份校验失败不回退 local。
 
 ## 执行与最小改动
 单实例 Go 服务、一个串行执行 worker，加一个串行调度循环扫描 jobs。任务进程按 job_id 建私有目录，环境使用白名单；不继承公共数据库账号配置。通过 stdin 管道传 Cookie，禁止命令行、环境变量、日志传递。worker 结束关闭管道并清理临时凭据；结果文件只含结构化采集数据，不混 stdout。
@@ -66,10 +60,10 @@ operation=video_products 仅抖音。输入视频 ID、完整链接或分享文�
 
 ## 配置与验证
 配置通过 idl/config/config.proto 定义当前使用的 app、server、deployment 配置结构，业务配置按需增加，经 make pb-config 生成，再由 conf/local.yaml 映射环境变量。部署模式启动时固定，不允许热切换。local 关闭 Consul 注册/发现、远端配置和外部遥测依赖。配置项包括 DEPLOYMENT_MODE、HOST、PORT、DATABASE_URL、DATA_DIR、COOKIE_KEY_FILE/COOKIE_KEY、PRO_ENGINE_PATH、PRO_PYTHON_PATH、SIGN_SERVER_URL、JOB_TIMEOUT_SECONDS（默认600）、TERMINATE_GRACE_SECONDS（默认5）、允许的 Origin；集成身份配置在协议核对后确定。
-代码实现验收必须包含 A/B Cookie 隔离、local 无登录运行、模式不回退、配对码一次使用、撤销、排队重启、取消、分享输入和多商品/空价格。使用假平台响应测试隔离，不把真实 Cookie 写 fixture。逐平台操作探针形成能力清单。Go 运行 gofmt、go test ./...、make arch-check 及 IDL/Swagger 生成检查；Python 适配脚本运行针对性 pytest 与静态检查，不再建立第二套 Web 服务分层检查。
+代码实现验收必须包含 A/B Cookie 隔离、local 无登录运行、模式不回退、免配对上传、撤销、排队重启、取消、分享输入和多商品/空价格。使用假平台响应测试隔离，不把真实 Cookie 写 fixture。逐平台操作探针形成能力清单。Go 运行 gofmt、go test ./...、make arch-check 及 IDL/Swagger 生成检查；Python 适配脚本运行针对性 pytest 与静态检查，不再建立第二套 Web 服务分层检查。
 
 ## 仓库与交付
 当前目录作为 media-harness 父仓库，origin 为 git@gitee.com:media-ai/media-harness.git；已有七个 Git 仓库以 submodule 固定提交管理。新服务与 deploy、docs、harness 在父仓库维护。deploy/init.sh 统一 init/pull/push/status：init 恢复固定提交；pull 快进当前父分支并恢复对应子模块提交；push 先确保子模块提交可由远端取得，再推送父分支，不自动提交工作区。子模块升级是显式操作，不在初始化时追踪上游最新提交。所有代码修改前切至 proxy 分支，禁止强推。
 
 ## 框架检查点（2026-11-03）
-已实现 go.work、配置 Proto/YAML 加载、IDL 生成的健康路由与客户端/OpenAPI、共享最小运行层，以及统一检查与重复生成检查。当前仅 local 可启动；集成身份、Cookie、任务、Python worker 和数据库仍在业务阶段。框架和新服务生成器使用同一套模板与共享模块。
+已实现 go.work、配置 Proto/YAML 加载、IDL 生成的健康路由与客户端/OpenAPI、共享最小运行层，以及统一检查与重复生成检查。当前 local 与 media_agent 均可启动；Cookie 加密持久化、服务器身份边界已实现，任务与 Python worker 尚未接入。框架和新服务生成器使用同一套模板与共享模块。

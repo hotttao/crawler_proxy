@@ -1,0 +1,49 @@
+package credential
+
+import (
+	"context"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"media_harness/crawler_proxy/biz/dal"
+	"media_harness/crawler_proxy/biz/dal/model"
+	d "media_harness/crawler_proxy/biz/domain/credential"
+)
+
+type Repository struct{ db *gorm.DB }
+
+func New(db *gorm.DB) *Repository { return &Repository{db: db} }
+func (r *Repository) SaveCredential(ctx context.Context, v d.Credential) (d.Credential, error) {
+	row := model.Credential{ID: v.ID, OwnerID: v.OwnerID, BrowserID: v.BrowserID, Platform: v.Platform, EncryptedCookie: v.EncryptedCookie, Status: v.Status, UpdatedAt: v.UpdatedAt}
+	err := dal.FromContext(ctx, r.db).Clauses(clause.OnConflict{
+		Columns:     []clause.Column{{Name: "owner_id"}, {Name: "device_id"}, {Name: "platform"}},
+		TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "status = 'active'"}}},
+		DoUpdates:   clause.AssignmentColumns([]string{"encrypted_cookie", "updated_at"}),
+	}, clause.Returning{}).Create(&row).Error
+	v.ID = row.ID
+	return v, err
+}
+func (r *Repository) ListCredentials(ctx context.Context, owner string) ([]d.Credential, error) {
+	var rows []model.Credential
+	err := dal.FromContext(ctx, r.db).Select("id, owner_id, device_id, platform, status, updated_at").Where("owner_id = ?", owner).Order("updated_at DESC, id").Find(&rows).Error
+	result := make([]d.Credential, 0, len(rows))
+	for _, v := range rows {
+		result = append(result, d.Credential{ID: v.ID, OwnerID: v.OwnerID, BrowserID: v.BrowserID, Platform: v.Platform, Status: v.Status, UpdatedAt: v.UpdatedAt})
+	}
+	return result, err
+}
+func (r *Repository) RevokeCredential(ctx context.Context, owner, id string) error {
+	result := dal.FromContext(ctx, r.db).Model(&model.Credential{}).Where("owner_id = ? AND id = ?", owner, id).Update("status", "revoked")
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return d.ErrNotFound
+	}
+	return nil
+}
+func (r *Repository) HasCredentials(ctx context.Context) (bool, error) {
+	var count int64
+	err := dal.FromContext(ctx, r.db).Model(&model.Credential{}).Count(&count).Error
+	return count > 0, err
+}

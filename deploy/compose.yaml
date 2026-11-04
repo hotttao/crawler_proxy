@@ -1,0 +1,19 @@
+name: media-harness-local
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: crawler
+      POSTGRES_PASSWORD: local-crawler
+      POSTGRES_DB: crawler_proxy
+    ports:
+      - "127.0.0.1:15439:5432"
+    volumes:
+      - crawler-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crawler -d crawler_proxy"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+volumes:
+  crawler-postgres:

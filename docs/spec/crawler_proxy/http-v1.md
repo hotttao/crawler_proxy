@@ -1,6 +1,6 @@
 # media_agent 与 crawler_proxy 的 HTTP 边界（待业务实现）
 
-此文档固定边界，尚非已实现的 API。proxy 独立部署；media_agent 只调用 `/v1` 业务接口。旧 media_crawler 的 API/任务 ID 不复用。当前唯一实现的路由是 `GET /health`，用于进程存活检查。
+此文档固定与 media_agent 的集成边界，集成身份尚未启用。proxy 独立部署；media_agent 只调用 `/v1` 业务接口。旧 media_crawler 的 API/任务 ID 不复用。当前实现 `GET /health` 与 credential.proto 中的 local 凭据接口，详情见 credentials.md。
 
 - 请求和响应使用 JSON；业务 API 按 `docs/spec/crawler-proxy.md` 的路径与字段演进，正式字段以本仓库 IDL 为准。
 - local 模式只允许回环监听，owner 固定为 local，不需要 media_agent 登录。

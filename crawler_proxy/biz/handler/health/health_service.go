@@ -10,6 +10,8 @@ import (
 	health "media_harness/hertz_gen/model/crawler_proxy/health"
 )
 
+var DeploymentMode, IdentityURL string
+
 // Health .
 // @router /health [GET]
 func Health(ctx context.Context, c *app.RequestContext) {
@@ -21,7 +23,7 @@ func Health(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	resp := &health.HealthResponse{Status: "ok"}
+	resp := &health.HealthResponse{Status: "ok", DeploymentMode: DeploymentMode, IdentityUrl: IdentityURL}
 
 	c.JSON(consts.StatusOK, resp)
 }

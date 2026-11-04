@@ -1,0 +1,16 @@
+app:
+  name: crawler-proxy-server
+server:
+  address: ${SERVER_ADDR:-127.0.0.1:8021}
+  public_origin: ${PUBLIC_ORIGIN:-http://127.0.0.1:8022}
+deployment:
+  mode: media_agent
+identity:
+  dial_address: ${MEDIA_AGENT_DIAL_ADDRESS:-127.0.0.1:18080}
+  base_url: ${MEDIA_AGENT_URL:-http://mini-001.local:18080}
+database:
+  enabled: true
+  dsn: ${DATABASE_URL:-postgres://crawler:local-crawler@127.0.0.1:15439/crawler_proxy_server?sslmode=disable}
+  migrate_on_start: true
+credential:
+  key_file: ${COOKIE_KEY_FILE:-../data/server-cookie.key}

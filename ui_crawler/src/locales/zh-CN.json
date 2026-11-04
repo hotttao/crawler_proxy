@@ -1,0 +1,108 @@
+{
+	"common": {
+		"retry": "重试",
+		"refresh": "刷新列表",
+		"loading": "正在读取…",
+		"back": "返回"
+	},
+	"shell": {
+		"workspace": "采集工作台",
+		"navigation": "主导航",
+		"standalone": "独立运行",
+		"title": "个人媒体采集",
+		"footer": "任务与结果按当前用户隔离"
+	},
+	"auth": {
+		"notVerified": "身份待验证",
+		"checking": "正在验证 media_agent 身份…",
+		"title": "连接你的 media_agent 账号",
+		"description": "在本机 ui_crawler/.env 中配置个人 API Token，重启前端服务后点击重试。",
+		"hint": "使用具有 api.access 权限的 Token。密钥由本地服务读取，无需在页面填写，也不需要安装浏览器扩展。"
+	},
+	"errors": {
+		"unauthorized": "身份验证失败，请检查 .env 中的 API Token。",
+		"forbidden": "当前用户无权执行此操作。",
+		"notReady": "任务接口尚未接入，当前无法执行此操作。",
+		"unavailable": "服务暂不可用，请检查后端与身份服务。",
+		"failed": "请求失败，请确认服务可访问后重试。"
+	},
+	"jobs": {
+		"title": "抓取任务",
+		"description": "发起采集、跟踪执行状态，查看每次任务的产出。",
+		"new": "新建任务",
+		"empty": "还没有抓取任务",
+		"emptyHint": "创建第一个任务，开始整理你的媒体数据。",
+		"id": "任务 ID",
+		"platform": "媒体平台",
+		"operation": "采集方式",
+		"status": "状态",
+		"created": "创建时间",
+		"actions": "操作",
+		"results": "查看结果",
+		"cancel": "取消任务",
+		"confirmCancel": "确定取消这次抓取任务？已采集的结果会保留。",
+		"total": "共 {{count}} 个任务"
+	},
+	"filters": {
+		"all": "全部任务",
+		"active": "进行中",
+		"succeeded": "已完成",
+		"failed": "失败"
+	},
+	"platforms": {
+		"dy": "抖音",
+		"xhs": "小红书",
+		"bili": "哔哩哔哩",
+		"ks": "快手",
+		"wb": "微博",
+		"tieba": "百度贴吧",
+		"zhihu": "知乎"
+	},
+	"operations": {
+		"detail": "指定内容",
+		"search": "关键词搜索"
+	},
+	"status": {
+		"queued": "排队中",
+		"running": "抓取中",
+		"cancelling": "取消中",
+		"cancelled": "已取消",
+		"succeeded": "已完成",
+		"failed": "失败",
+		"interrupted": "已中断"
+	},
+	"form": {
+		"description": "选择媒体平台和采集目标，使用你自己的平台凭据。",
+		"targetTitle": "采集目标",
+		"targetHint": "指定内容链接，或按关键词搜索。",
+		"urls": "内容链接 / ID",
+		"keywords": "关键词",
+		"urlsPlaceholder": "每行输入一个内容链接或 ID",
+		"keywordsPlaceholder": "输入搜索关键词",
+		"settings": "执行设置",
+		"settingsHint": "凭据只供当前用户自己的任务使用。",
+		"credential": "平台凭据",
+		"chooseCredential": "选择可用凭据",
+		"noCredential": "当前平台没有可用凭据。可通过凭据 API 或可选的浏览器扩展导入平台 Cookie。",
+		"maxItems": "最多采集条数",
+		"comments": "同时采集评论",
+		"submitting": "正在提交…",
+		"submit": "提交任务"
+	},
+	"results": {
+		"title": "抓取结果",
+		"description": "查看每次任务实际采集的数据。",
+		"task": "任务 {{id}}",
+		"empty": "尚无采集结果",
+		"emptyHint": "任务完成后，采集到的内容会显示在这里。",
+		"chooseTask": "选择一个抓取任务",
+		"chooseHint": "从任务列表中打开「查看结果」，查看对应的采集记录。",
+		"goTasks": "前往抓取任务",
+		"total": "共 {{count}} 条记录"
+	},
+	"sections": {
+		"tasks": "采集 / 任务管理",
+		"newTask": "采集 / 新建任务",
+		"results": "采集 / 数据结果"
+	}
+}

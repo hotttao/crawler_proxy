@@ -2,4 +2,5 @@ package main
 
 import "github.com/cloudwego/hertz/pkg/app/server"
 
-func customizedRegister(_ *server.Hertz) {}
+// The management application is ui_crawler; this service exposes APIs only.
+func customizedRegister(h *server.Hertz) {}

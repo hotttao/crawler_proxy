@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strings"
 
@@ -40,16 +41,42 @@ func Load(path string) (*configpb.Config, error) {
 	if cfg.GetApp().GetName() == "" {
 		return nil, fmt.Errorf("app.name is required")
 	}
-	if mode := cfg.GetDeployment().GetMode(); mode != "local" {
-		return nil, fmt.Errorf("deployment.mode %q unavailable until identity integration is implemented", mode)
+	mode := cfg.GetDeployment().GetMode()
+	if mode != "local" && mode != "media_agent" {
+		return nil, fmt.Errorf("unknown deployment.mode %q", mode)
 	}
 	host, port, err := net.SplitHostPort(cfg.GetServer().GetAddress())
 	if err != nil || port == "" {
 		return nil, fmt.Errorf("server.address must be host:port")
 	}
 	ip := net.ParseIP(host)
-	if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+	if mode == "local" && host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		return nil, fmt.Errorf("local mode requires a loopback listener")
+	}
+	if cfg.GetDatabase().GetEnabled() {
+		if cfg.GetDatabase().GetDsn() == "" {
+			return nil, fmt.Errorf("database.dsn is required when enabled")
+		}
+		if cfg.GetCredential().GetKeyFile() == "" {
+			return nil, fmt.Errorf("credential.key_file is required when database is enabled")
+		}
+	}
+	if mode == "media_agent" {
+		if address := cfg.GetIdentity().GetDialAddress(); address != "" {
+			host, port, err := net.SplitHostPort(address)
+			if err != nil || host == "" || port == "" {
+				return nil, fmt.Errorf("identity.dial_address must be host:port")
+			}
+		}
+		if !cfg.GetDatabase().GetEnabled() {
+			return nil, fmt.Errorf("server mode requires database.enabled")
+		}
+		for name, value := range map[string]string{"identity.base_url": cfg.GetIdentity().GetBaseUrl(), "server.public_origin": cfg.GetServer().GetPublicOrigin()} {
+			parsed, err := url.Parse(value)
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
+				return nil, fmt.Errorf("%s must be an HTTP(S) origin", name)
+			}
+		}
 	}
 	return cfg, nil
 }
