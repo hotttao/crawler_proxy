@@ -19,7 +19,7 @@ yarn dev
 - /crawler-api/v1/*：代理到 crawler_proxy。需先运行 `go run . -config conf/server.yaml`，public_origin 默认指向8022。
 - MEDIA_AGENT_DIAL_ADDRESS：为本机 .local 域名提供实际连接地址，同时保留网关需要的 Host；正常 DNS 部署时留空。
 
-页面提供任务列表、新建表单、取消操作和结果视图，通过真实 HTTP 客户端调用服务。**目前后端只实现凭据 API，任务执行接口尚未实现；因此任务页显示接口未接入，不会生成假任务或假结果。** 这一阶段验证独立 UI 与 .env 认证，真实抓取仍需后端任务/worker开发，之后才进行 plugin 接入。
+页面提供任务列表、新建表单、取消操作和结果视图，已接入真实任务 API。运行中每两秒刷新任务状态。抓取需要当前用户的平台凭据；local 的凭据不会自动转给 media_agent 用户。执行环境与签名服务启动方式见 [部署说明](../deploy/README.md)。独立模式验收后再接入 plugin。
 
 media_agent 认证不需要浏览器扩展。媒体平台 Cookie 属于另一套抓取凭据，可通过 API 或可选 CookieBridge 提供，不能用 media_agent Token 代替。
 

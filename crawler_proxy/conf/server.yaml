@@ -14,3 +14,10 @@ database:
   migrate_on_start: true
 credential:
   key_file: ${COOKIE_KEY_FILE:-../data/server-cookie.key}
+
+engine:
+  python: ${CRAWLER_PYTHON:-../data/engine-venv/bin/python}
+  source_dir: ${CRAWLER_SOURCE:-../MediaCrawlerPro-Python}
+  data_dir: ${CRAWLER_DATA:-../data/server-jobs}
+  sign_host: ${SIGN_SRV_HOST:-127.0.0.1}
+  sign_port: "${SIGN_SRV_PORT:-8989}"

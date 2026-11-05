@@ -104,5 +104,19 @@
 		"tasks": "采集 / 任务管理",
 		"newTask": "采集 / 新建任务",
 		"results": "采集 / 数据结果"
+	},
+	"products": {
+		"title": "挂车商品",
+		"none": "本次详情未返回挂车商品",
+		"video": "视频 ID",
+		"id": "商品 ID",
+		"promotion": "挂车 ID",
+		"category": "商品分类",
+		"price": "原始价格",
+		"unknownUnit": "平台未提供价格单位，不换算为元",
+		"missing": "未提供",
+		"imageUri": "图片 URI",
+		"noImage": "平台未提供可展示的图片 URL",
+		"observed": "采集时间"
 	}
 }

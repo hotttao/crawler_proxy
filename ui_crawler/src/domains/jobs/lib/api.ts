@@ -5,7 +5,10 @@ import { request } from "@/foundation/lib/api-client";
 export const listJobs = () =>
   request(
     "/crawler-api/v1/jobs?limit=100",
-    z.object({ items: z.array(jobSchema), total: z.number() }),
+    z.object({
+      items: z.array(jobSchema).default([]),
+      total: z.number().default(0),
+    }),
   );
 export const createJob = (body: CreateJob) =>
   request(
@@ -23,13 +26,15 @@ export const listCredentials = () =>
   request(
     "/crawler-api/v1/credentials",
     z.object({
-      items: z.array(
-        z.object({
-          id: z.string(),
-          platform: z.string(),
-          status: z.string(),
-          browser_id: z.string(),
-        }),
-      ),
+      items: z
+        .array(
+          z.object({
+            id: z.string(),
+            platform: z.string(),
+            status: z.string(),
+            browser_id: z.string(),
+          }),
+        )
+        .default([]),
     }),
   );

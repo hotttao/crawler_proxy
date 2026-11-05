@@ -9,6 +9,7 @@ message Config {
   DatabaseConfig database = 4;
   CredentialConfig credential = 5;
   IdentityConfig identity = 6;
+ EngineConfig engine = 7;
 }
 message AppConfig { string name = 1; }
 message ServerConfig { string address = 1; string public_origin = 2; }
@@ -23,3 +24,5 @@ message DatabaseConfig {
 message CredentialConfig { string key_file = 1; }
 
 message IdentityConfig { string base_url = 1; string dial_address = 2; }
+
+message EngineConfig { string python = 1; string source_dir = 2; string data_dir = 3; string sign_host = 4; string sign_port = 5; }

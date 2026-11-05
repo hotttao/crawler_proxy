@@ -70,3 +70,10 @@ func TestBrowserCookiePreservedWithoutPairParsing(t *testing.T) {
 		}
 	}
 }
+
+func (r *captureRepository) GetCredential(_ context.Context, owner, id string) (d.Credential, error) {
+	if r.saved.OwnerID != owner || r.saved.ID != id {
+		return d.Credential{}, d.ErrNotFound
+	}
+	return r.saved, nil
+}

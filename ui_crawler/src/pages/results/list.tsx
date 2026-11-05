@@ -2,6 +2,7 @@ import { FileSearch } from "lucide-react";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
+import { ProductResults } from "@/domains/results/components/product-results";
 import { getResults } from "@/domains/results/lib/api";
 import { RequestError } from "@/foundation/components/request-state";
 import { useResource } from "@/foundation/hooks/use-resource";
@@ -39,7 +40,11 @@ function JobResults({ jobId }: { jobId: string }) {
               </span>
               <span className="badge">{item.kind}</span>
             </div>
-            <pre>{JSON.stringify(item.payload, null, 2)}</pre>
+            {item.observation ? (
+              <ProductResults observation={item.observation} />
+            ) : (
+              <pre>{JSON.stringify(item.payload_json, null, 2)}</pre>
+            )}
           </article>
         ))}
       </div>

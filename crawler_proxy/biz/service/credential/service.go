@@ -36,3 +36,17 @@ func (s *Service) List(ctx context.Context, owner string) ([]d.Credential, error
 func (s *Service) Revoke(ctx context.Context, owner, id string) error {
 	return s.tx.RunInTx(ctx, func(ctx context.Context) error { return s.repo.RevokeCredential(ctx, owner, id) })
 }
+
+// ResolveForExecution only releases the selected owner's active platform credential.
+// The caller passes the plaintext through the worker's stdin, never an API response.
+func (s *Service) ResolveForExecution(ctx context.Context, owner, id, platform string) ([]byte, error) {
+	value, err := s.repo.GetCredential(ctx, owner, id)
+	if err != nil {
+		return nil, err
+	}
+	if value.Status != "active" || value.Platform != platform {
+		return nil, d.ErrUnavailable
+	}
+	aad := []byte(owner + "\x00" + value.BrowserID + "\x00" + platform)
+	return s.cipher.Open(nil, nil, value.EncryptedCookie, aad)
+}

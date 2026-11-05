@@ -104,5 +104,19 @@
 		"tasks": "COLLECTION / TASKS",
 		"newTask": "COLLECTION / NEW TASK",
 		"results": "COLLECTION / RESULTS"
+	},
+	"products": {
+		"title": "Linked products",
+		"none": "No linked products returned in this observation",
+		"video": "Video ID",
+		"id": "Product ID",
+		"promotion": "Promotion ID",
+		"category": "Category",
+		"price": "Raw price",
+		"unknownUnit": "Price unit not provided; no currency conversion applied",
+		"missing": "Not provided",
+		"imageUri": "Image URI",
+		"noImage": "No displayable image URL provided",
+		"observed": "Observed at"
 	}
 }

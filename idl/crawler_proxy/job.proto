@@ -1,0 +1,22 @@
+syntax = "proto3";
+package crawler_proxy.job;
+import "api.proto";
+import "google/api/annotations.proto";
+option go_package = "crawler_proxy/job";
+service JobService {
+ rpc SubmitJob(SubmitRequest) returns (Submission) { option (api.post)="/v1/jobs"; option (google.api.http)={post:"/v1/jobs" body:"*"}; }
+ rpc ListJobs(PageRequest) returns (JobList) { option (api.get)="/v1/jobs"; option (google.api.http)={get:"/v1/jobs"}; }
+ rpc GetJob(JobRequest) returns (JobView) { option (api.get)="/v1/jobs/:id"; option (google.api.http)={get:"/v1/jobs/{id}"}; }
+ rpc CancelJob(JobRequest) returns (JobView) { option (api.post)="/v1/jobs/:id/cancel"; option (google.api.http)={post:"/v1/jobs/{id}/cancel" body:"*"}; }
+ rpc ListResults(ResultRequest) returns (ResultList) { option (api.get)="/v1/jobs/:id/results"; option (google.api.http)={get:"/v1/jobs/{id}/results"}; }
+}
+message Params { string keywords=1; repeated string urls=2; int32 max_items=3; bool comments=4; }
+message SubmitRequest { string platform=1; string operation=2; string credential_id=3; Params params=4; }
+message PageRequest { int32 limit=1 [(api.query)="limit"]; int32 offset=2 [(api.query)="offset"]; }
+message JobRequest { string id=1 [(api.path)="id"]; }
+message ResultRequest { string id=1 [(api.path)="id"]; int32 limit=2 [(api.query)="limit"]; int32 offset=3 [(api.query)="offset"]; }
+message Submission { string job_id=1; string status=2; }
+message JobView { string id=1; string platform=2; string operation=3; string status=4; string created_at=5; string error_code=6; bool partial=7; }
+message JobList { repeated JobView items=1; int32 total=2; }
+message ResultView { string kind=1; string payload_json=2; }
+message ResultList { repeated ResultView items=1; int32 total=2; }

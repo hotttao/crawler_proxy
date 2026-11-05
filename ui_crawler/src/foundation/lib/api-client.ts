@@ -11,7 +11,7 @@ export class ApiError extends Error {
 // Validate each external response here once; callers receive typed values.
 export async function request<T>(
   path: string,
-  schema: z.ZodType<T>,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   options?: RequestInit,
 ): Promise<T> {
   const response = await fetch(path, {

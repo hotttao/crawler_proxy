@@ -67,3 +67,32 @@ operation=video_products 仅抖音。输入视频 ID、完整链接或分享文�
 
 ## 框架检查点（2026-11-03）
 已实现 go.work、配置 Proto/YAML 加载、IDL 生成的健康路由与客户端/OpenAPI、共享最小运行层，以及统一检查与重复生成检查。当前 local 与 media_agent 均可启动；Cookie 加密持久化、服务器身份边界已实现，任务与 Python worker 尚未接入。框架和新服务生成器使用同一套模板与共享模块。
+
+
+## 任务接口实施进度（2026-11-04）
+本节描述当前已落地范围；上文完整能力仍是后续设计目标。
+
+- 已实现 search/detail、keywords/urls/max_items/comments，七个平台参数映射；真实平台验证目前仅尝试抖音，不能据此宣称全部平台可用。
+- HTTP 契约见 idl/crawler_proxy/job.proto。结果为 kind（原表名）与 payload_json（JSON 字符串），前端只在接收边界解析。空列表/零总数可能因 protobuf 省略，前端默认 []/0。
+- collect workflow 位于 biz/workflow/collect，进程适配在 biz/shared/engine；无需额外空 service 层。任务与结果由 PostgreSQL 持久化。SQLite 仅作为原内核任务专属输出，不是 proxy 的第二种数据库后端。
+- stdin 传入 platform/operation/keywords/urls/max_items/comments/cookie；任务路径由进程参数指定。worker 退出后独立 exporter 读取已提交 SQLite 行，写入 results.json 的 kind/payload 数组。退出码与导出结果由 Go 转换为终态。当前内部协议不包含原设计的版本和检查点字段。
+- 单实例串行运行，执行上限10分钟，取消宽限5秒。重启恢复、Owner 隔离和部分结果保留已实现；检查点、商品解析、撤销凭据自动取消运行任务尚未实现。撤销已阻止后续排队任务取得凭据。
+- 原 Pro 源码无修改；在任务子进程内替换账号初始化，仅装入当前 Owner 的一个账号。没有可用账号即失败，不回退公共账号池。标准输出/错误不持久化，安全诊断仅保存异常类型与栈位置。
+
+抖音 detail 输入在 Python 适配边界统一转换为视频 ID：支持纯 ID、完整视频链接、modal_id、短链接及分享文案；短链解析不携带 Cookie，仅访问 v.douyin.com，并从抖音域名的跳转地址提取 ID，不继续访问任意跳转站点。
+
+## 抖音详情实测（2026-11-05）
+已在外置 worker 迁移开源 MediaCrawler 的详情请求配套修复（含 380b426）：请求头包含 x-tt-argus 与当前账号的 uifid，详情参数 uifid 来自 UIFID/UIFID_TEMP，verifyFp/fp 来自同一账号的 s_v_web_id，在签名之前设置。不替换 Cookie、不修改 Pro 子模块、不切换其他账号。
+
+真实服务器模式任务 639de4a7-77d8-4560-b1d8-cf9a84af7f49 已 succeeded，短链 XRUcmA03DIA 对应视频 7704183921949315514，保存一条 douyin_aweme 记录。此前403由配套修复漏迁移导致，不能归因为用户Cookie过期。原平台若改变请求要求，仍需更新适配。商品价格/分类迁移尚未完成。
+
+
+## 商品迁移落地（2026-11-05）
+已迁移 origin/dy-only 的 extractor 字段映射，通过 DouyinExtractor 模型转换入口取得原始 aweme_detail。现有 detail/search 返回视频时自动附带商品采集记录，不要求用户再选择独立 video_products 操作；原设计的该操作名目前不开放。
+
+所有商品逐项解析；保存到任务SQLite的 proxy_product_observations（aweme_id/payload），exporter 输出 kind=douyin_products，经现有Owner隔离接口和 job_results 持久化。UI展示商品标题、图片、商品ID、挂车ID、四级分类和原始价格；缺失/零价格明确区分，无单位时不擅自除以100。旧任务无原始商品数据，不能补算，需重新采集。
+
+真实视频7704183921949315514已返回商品3699788614662750424及图片、分类、原始价格990；商品图片HTTP200加载成功。此前文档标记商品未实现的内容为历史实施进度，当前以本节为准。
+
+## 小红书搜索依赖修复（2026-11-05）
+签名服务requirements的xhshow>=0.1.9会安装不兼容的0.2.0，其build_payload_array增加参数，导致现有签名调用返回500。部署新增script/sign-constraints.txt，按签名仓库uv.lock固定0.1.9，原仓库不修改。合成Cookie的GET/POST签名回归通过。重启签名服务后，真实任务ae44c58f-c597-486c-9914-996f3bbdd272以原关键词、max_items=20执行成功，结果接口返回20条xhs_note。

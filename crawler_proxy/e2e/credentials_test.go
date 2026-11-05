@@ -8,6 +8,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	jobrepo "media_harness/crawler_proxy/biz/dal/repo/job"
+	jobdomain "media_harness/crawler_proxy/biz/domain/job"
+	jobhandler "media_harness/crawler_proxy/biz/handler/job"
+	"media_harness/crawler_proxy/biz/workflow/collect"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -236,9 +240,94 @@ func TestCredentialLifecycle(t *testing.T) {
 	if !bytes.Contains(listA, []byte(a.ID)) || bytes.Contains(listA, []byte(b.ID)) || !bytes.Contains(listB, []byte(b.ID)) || bytes.Contains(listB, []byte(a.ID)) {
 		t.Fatal("cross-user list leak")
 	}
+
+	resolved, err := service.ResolveForExecution(context.Background(), "user-a", a.ID, "dy")
+	if err != nil || string(resolved) != "sid=a" {
+		t.Fatal("own execution credential unavailable")
+	}
+	if _, err := service.ResolveForExecution(context.Background(), "user-b", a.ID, "dy"); !errors.Is(err, d.ErrNotFound) {
+		t.Fatal("execution accepted another owner's credential")
+	}
+	if _, err := service.ResolveForExecution(context.Background(), "user-a", a.ID, "xhs"); !errors.Is(err, d.ErrUnavailable) {
+		t.Fatal("execution accepted mismatched platform")
+	}
 	request("DELETE", "/v1/credentials/"+a.ID, nil, 404, userB)
 	request("DELETE", "/v1/credentials/"+a.ID, nil, 204, userA)
+	if _, err := service.ResolveForExecution(context.Background(), "user-a", a.ID, "dy"); !errors.Is(err, d.ErrUnavailable) {
+		t.Fatal("execution accepted revoked credential")
+	}
+
 	request("GET", "/v1/credentials", nil, 403, userB, extension)
+
+	tasks := jobrepo.New(db)
+	workflow := &collect.Workflow{Repo: tasks, Credentials: service, Engine: testEngine{}}
+	jobhandler.Workflow = workflow
+	defer func() { jobhandler.Workflow = nil }()
+	body := map[string]any{"platform": "dy", "operation": "detail", "credential_id": b.ID, "params": map[string]any{"urls": []string{"123"}, "max_items": 1}}
+	request("POST", "/v1/jobs", body, 404, userA)
+	var submitted struct {
+		ID string `json:"job_id"`
+	}
+	json.Unmarshal(request("POST", "/v1/jobs", body, 202, userB), &submitted)
+	request("GET", "/v1/jobs/"+submitted.ID, nil, 404, userA)
+	request("GET", "/v1/jobs/"+submitted.ID+"/results", nil, 404, userA)
+	request("POST", "/v1/jobs/"+submitted.ID+"/cancel", nil, 404, userA)
+	request("POST", "/v1/jobs/"+submitted.ID+"/cancel", nil, 200, userB)
+	cancelled, e := tasks.Get(context.Background(), "user-b", submitted.ID)
+	if e != nil || cancelled.Status != "cancelled" {
+		t.Fatal("queued cancellation failed")
+	}
+	json.Unmarshal(request("POST", "/v1/jobs", body, 202, userB), &submitted)
+	runCtx, stop := context.WithCancel(context.Background())
+	finished := make(chan struct{})
+	go func() { workflow.Run(runCtx); close(finished) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		j, e := tasks.Get(context.Background(), "user-b", submitted.ID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if j.Status == "succeeded" {
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	stop()
+	<-finished
+	executed, e := tasks.Get(context.Background(), "user-b", submitted.ID)
+	if e != nil || executed.Status != "succeeded" {
+		t.Fatalf("worker did not complete: %s %v", executed.Status, e)
+	}
+	results, total, e := tasks.Results(context.Background(), "user-b", submitted.ID, 20, 0)
+	if e != nil || total != 1 || !strings.Contains(results[0].Payload, `"fixture"`) {
+		t.Fatal("worker results not persisted")
+	}
+	request("GET", "/v1/jobs/"+submitted.ID+"/results", nil, 200, userB)
+	request("GET", "/v1/jobs?limit=101", nil, 422, userB)
+	json.Unmarshal(request("POST", "/v1/jobs", body, 202, userB), &submitted)
+	claimed, e := tasks.Claim(context.Background())
+	if e != nil {
+		t.Fatal(e)
+	}
+	request("POST", "/v1/jobs/"+submitted.ID+"/cancel", nil, 200, userB)
+	if e := tasks.Finish(context.Background(), claimed, "succeeded", "", results); e != nil {
+		t.Fatal(e)
+	}
+	cancelled, e = tasks.Get(context.Background(), "user-b", submitted.ID)
+	if e != nil || cancelled.Status != "cancelled" || !cancelled.Partial {
+		t.Fatal("late success overwrote cancellation or lost partial data")
+	}
+	json.Unmarshal(request("POST", "/v1/jobs", body, 202, userB), &submitted)
+	if _, e := tasks.Claim(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	if e := tasks.Recover(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	interrupted, e := tasks.Get(context.Background(), "user-b", submitted.ID)
+	if e != nil || interrupted.Status != "interrupted" {
+		t.Fatal("startup recovery failed")
+	}
 
 }
 
@@ -255,4 +344,14 @@ func (testIdentity) Authenticate(_ context.Context, authorization, _ string) (st
 	default:
 		return "", identityclient.ErrIdentityRequired
 	}
+}
+
+type testEngine struct{}
+
+func (testEngine) Ready() bool { return true }
+func (testEngine) Run(_ context.Context, _ jobdomain.Job, cookie []byte) ([]jobdomain.Result, error) {
+	if string(cookie) != "sid=b" {
+		return nil, errors.New("wrong credential")
+	}
+	return []jobdomain.Result{{Kind: "video", Payload: `{"title":"fixture"}`}}, nil
 }

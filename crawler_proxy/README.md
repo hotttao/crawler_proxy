@@ -1,6 +1,6 @@
 # crawler_proxy 框架
 
-独立 Go/Hertz 服务，源码位于当前 workspace。默认 local 模式，监听 `127.0.0.1:8020`，不需要 media_agent 登录。已提供 IDL 生成的健康与凭据路由；采集执行尚未接入。
+独立 Go/Hertz 服务，源码位于当前 workspace。默认 local 模式，监听 `127.0.0.1:8020`，不需要 media_agent 登录。已提供健康、凭据、任务和结果接口，执行通过外置 Python 适配器复用 Pro 内核。
 
 ```bash
 # 仓库根：
@@ -35,6 +35,6 @@ API 地址 `http://127.0.0.1:8021`，管理页是 ui_crawler 的 `http://127.0.0
 
 扩展重新加载后选择「服务器 · media_agent」，地址填写8021，若使用扩展可配置自己的个人 API Token（api.access 权限），保存并同步。管理端从 ui_crawler/.env 读取个人 Token，无网页 Token 输入框。当前联调扩展地址仍限本机 HTTP，远程 HTTPS 部署权限尚未接入。
 
-服务器每次请求向 media_agent 校验身份，只使用返回的 User.id。未登录401、身份服务故障503，按用户隔离列表、上传和撤销。当前接入覆盖凭据管理，采集任务执行尚未接入。
+服务器每次请求向 media_agent 校验身份，只使用返回的 User.id。未登录401、身份服务故障503，按用户隔离列表、上传和撤销。凭据、任务、取消及结果接口统一按用户隔离。
 
 本机联调配置 MEDIA_AGENT_DIAL_ADDRESS=127.0.0.1:18080 绕过 Go 对 .local 的解析限制，HTTP Host 仍为 mini-001.local。部署到其他机器时将 identity.dial_address 留空即可使用正常 DNS。

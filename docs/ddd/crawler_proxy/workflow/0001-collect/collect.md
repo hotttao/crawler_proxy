@@ -69,3 +69,11 @@ local 模式 Owner 固定为 local；media_agent 模式 Owner 来自验证后的
 
 ## Harness 映射
 HTTP 入口映射 biz/handler；编排与进程管理映射 biz/workflow；业务状态由 biz/service 和 domain 维护；持久化归 biz/dal；Python script 仅适配内核，不访问 proxy 数据库。
+
+
+## 当前实现与后续目标（2026-11-04）
+实现入口为 `biz/workflow/collect`，任务事务位于 `biz/dal/repo/job`，外部进程位于 `biz/shared/engine`。提交/领取/完成、Owner 查询隔离、排队和运行取消、重启 interrupted 已实现。执行前再次授权凭据，Cookie 经 stdin 传入。当前超时10分钟、取消宽限5秒为固定值。
+
+外置 worker 在原内核进程内注入唯一任务账号及独立 SQLite 输出；exporter 只导出该平台内容/评论表，Go 原子保存结果与终态。异常诊断不含异常消息和 Cookie。未实现上文的检查点恢复与撤销后自动取消运行任务；撤销会阻止排队任务执行时获取凭据。商品记录迁移仍属于后续能力。
+
+商品观察随原始视频详情在模型转换前提取，提交到任务SQLite。worker终止后exporter与内容记录一起交给Go，在T3同一事务落入job_results和任务终态。格式损坏不会伪装为无商品，已提交的其他记录仍由原有partial规则保留。原始详情没有商品时保存has_product=false的观察记录；旧任务没有该记录表示未采集，不等于无商品。

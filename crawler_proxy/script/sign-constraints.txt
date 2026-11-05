@@ -1,0 +1,2 @@
+# Match MediaCrawlerPro-SignSrv/uv.lock: 0.2 changes build_payload_array arguments.
+xhshow==0.1.9

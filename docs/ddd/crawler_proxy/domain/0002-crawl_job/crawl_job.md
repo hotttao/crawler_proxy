@@ -20,7 +20,7 @@ related_workflow: [collect]
 | 创建 | 持久化任务 | POST /v1/jobs |
 | 查询 | 本人任务/结果 | GET /v1/jobs/{id} |
 | 取消 | 排队取消或执行终止 | POST /v1/jobs/{id}/cancel |
-| 完成 | 接收 worker 输出 | 内部 workflow，待实现 |
+| 完成 | 接收 worker 输出 | 内部 workflow / Repo.Finish |
 
 ## 聚合与不变量
 | 聚合根 | 包含对象 | 一致性边界 | 核心不变量 |
@@ -63,3 +63,10 @@ jobs(owner_id, created_at)、jobs(status, created_at) 索引。结果、检查�
 
 ## 关联关系
 仅以 credential_id 引用 credential，无同层 import。collect 协调跨领域行为。术语为 CrawlJob、ProductObservation。
+
+
+## 当前落地范围（2026-11-04）
+已建表 jobs、job_results（迁移000004），检查点表与商品记录尚未落地。job_results.kind 当前为原平台内容/评论表名，payload 为原始记录 JSON；HTTP 以 payload_json 字符串传输。终态和结果在同一事务保存，取消优先于晚到的成功完成，非成功且有记录时 partial=true。已验证 A/B 用户查询与取消隔离、部分结果保留和重启恢复。
+
+## 商品采集记录迁移（2026-11-05）
+抖音详情采集同时保存 ProductObservation，附属于任务及视频，kind=douyin_products。字段含 aweme_id、has_product、products、observed_at；每个商品保留 product_id/promotion_id、标题、图片URI/URL、四级分类和原始价格。价格缺失为null，零值保留；未知单位不换算。没有商品返回空列表；格式异常让任务失败，不能伪装为空。原始详情在Pro模型转换前提取，任务SQLite和最终job_results保存，不新增独立商品主档或跨用户去重。

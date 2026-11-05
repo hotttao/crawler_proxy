@@ -2,6 +2,7 @@ package credential
 
 import (
 	"context"
+	"errors"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -46,4 +47,17 @@ func (r *Repository) HasCredentials(ctx context.Context) (bool, error) {
 	var count int64
 	err := dal.FromContext(ctx, r.db).Model(&model.Credential{}).Count(&count).Error
 	return count > 0, err
+}
+
+// GetCredential is private execution access; HTTP responses never expose its ciphertext.
+func (r *Repository) GetCredential(ctx context.Context, owner, id string) (d.Credential, error) {
+	var row model.Credential
+	err := dal.FromContext(ctx, r.db).Where("owner_id = ? AND id = ?", owner, id).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return d.Credential{}, d.ErrNotFound
+	}
+	if err != nil {
+		return d.Credential{}, err
+	}
+	return d.Credential{ID: row.ID, OwnerID: row.OwnerID, BrowserID: row.BrowserID, Platform: row.Platform, Status: row.Status, EncryptedCookie: row.EncryptedCookie, UpdatedAt: row.UpdatedAt}, nil
 }

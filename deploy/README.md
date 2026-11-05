@@ -32,4 +32,37 @@ cd crawler_proxy
 CRAWLER_TEST_DATABASE_URL=postgres://... go test -tags=e2e ./e2e -run TestCredentialLifecycle -count=1
 ```
 
-当前可试凭据同步；视频和商品采集尚未接入。
+## 采集执行环境
+
+在仓库根准备 Python 3.11 环境（以下使用 uv）：
+
+```bash
+uv venv --python 3.11 data/engine-venv
+uv pip install --python data/engine-venv/bin/python -r MediaCrawlerPro-Python/requirements.txt
+uv venv --python 3.11 data/sign-venv
+uv pip install --python data/sign-venv/bin/python -c crawler_proxy/script/sign-constraints.txt -r MediaCrawlerPro-SignSrv/requirements.txt
+# 签名服务需要 PATH 中有 node，另开终端保持运行：
+data/sign-venv/bin/python crawler_proxy/script/sign_service.py MediaCrawlerPro-SignSrv
+```
+
+签名服务监听回环地址8989。安装必须带 sign-constraints.txt，当前 xhshow 按原签名仓库 uv.lock 固定为0.1.9；0.2改变了签名方法参数，旧调用会返回500。随后启动 proxy 和 ui_crawler。engine.python/source_dir/data_dir 配置相对 proxy 工作目录；可用 CRAWLER_PYTHON、CRAWLER_SOURCE、CRAWLER_DATA 覆盖，签名地址用 SIGN_SRV_HOST / SIGN_SRV_PORT。
+
+POST /v1/jobs 接受 platform、operation（search/detail）、credential_id 和 params（keywords/urls/max_items/comments），返回202；GET /v1/jobs 与 /v1/jobs/{id} 查询，POST /v1/jobs/{id}/cancel 取消，GET /v1/jobs/{id}/results 查询结果。列表采用 limit/offset。
+
+任务与最终结果存在本机 PostgreSQL。原内核先写 data/local-jobs/{job_id}/results.sqlite（服务器模式为 server-jobs），退出后适配器只导出当前平台内容/评论表，再由 Go 保存到 job_results。目录是任务私有的，不使用公共账号库，也不向远程同步。结果保留原平台字段；抖音商品观察随详情保存；检查点恢复尚未实现。
+
+每个服务实例串行执行任务，最长10分钟；取消终止子进程并保留已提交结果。重启将未完成执行标记 interrupted，不自动重跑。error.json 仅记录异常类型及代码位置，不记录异常消息、请求或 Cookie。
+
+验证适配器（使用真实内核账号池/SQLite，平台请求替换为确定性测试）：
+
+```bash
+data/engine-venv/bin/python crawler_proxy/script/test_worker.py
+```
+
+签名依赖回归检查（使用合成Cookie，不请求媒体平台）：
+
+```bash
+data/sign-venv/bin/python crawler_proxy/script/tests_sign/test_sign.py
+```
+
+此检查同时执行小红书登录GET签名与关键词搜索POST签名；签名服务健康接口返回200不代表业务签名方法兼容。

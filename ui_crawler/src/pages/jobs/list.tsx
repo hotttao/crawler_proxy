@@ -1,5 +1,5 @@
 import { ArrowUpRight, Plus, RefreshCw, ScanLine } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { cancelJob, listJobs } from "@/domains/jobs/lib/api";
@@ -9,6 +9,16 @@ import { useResource } from "@/foundation/hooks/use-resource";
 export function JobsPage() {
   const { t } = useTranslation();
   const { data, error, loading, reload } = useResource(listJobs);
+  useEffect(() => {
+    if (
+      !data?.items.some((job) =>
+        ["queued", "running", "cancelling"].includes(job.status),
+      )
+    )
+      return;
+    const timer = setTimeout(reload, 2000);
+    return () => clearTimeout(timer);
+  }, [data, reload]);
   const [filter, setFilter] = useState("all");
   const [pending, setPending] = useState("");
   const [actionError, setActionError] = useState<unknown>(null);

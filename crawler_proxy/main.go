@@ -6,15 +6,22 @@ import (
 	"log"
 	"media_harness/crawler_proxy/biz/dal"
 	credentialrepo "media_harness/crawler_proxy/biz/dal/repo/credential"
+	jobrepo "media_harness/crawler_proxy/biz/dal/repo/job"
 	credentialhandler "media_harness/crawler_proxy/biz/handler/credential"
 	healthhandler "media_harness/crawler_proxy/biz/handler/health"
+	jobhandler "media_harness/crawler_proxy/biz/handler/job"
 	"media_harness/crawler_proxy/biz/middleware"
 	credentialsvc "media_harness/crawler_proxy/biz/service/credential"
 	identityclient "media_harness/crawler_proxy/biz/shared/client"
+	"media_harness/crawler_proxy/biz/shared/engine"
 	"media_harness/crawler_proxy/biz/shared/secret"
+	"media_harness/crawler_proxy/biz/workflow/collect"
 	"media_harness/hertz_infra/config"
 	"media_harness/hertz_infra/serverhertz"
+	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 )
 
 func main() {
@@ -25,6 +32,9 @@ func main() {
 		log.Fatal(err)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var workerDone chan struct{}
 	var credentials *credentialsvc.Service
 	if cfg.GetDatabase().GetEnabled() {
 		db, err := dal.Open(cfg.GetDatabase().GetDsn())
@@ -53,6 +63,23 @@ func main() {
 		tx := dal.TxRunner{DB: db}
 		credentials = credentialsvc.New(repo, tx, cipher)
 		credentialhandler.Service = credentials
+		tasks := jobrepo.New(db)
+		if err := tasks.Recover(ctx); err != nil {
+			log.Fatal(err)
+		}
+		engineConfig := cfg.GetEngine()
+		absolute := func(path string) string {
+			value, err := filepath.Abs(path)
+			if err != nil {
+				log.Fatal(err)
+			}
+			return value
+		}
+		runner := &engine.Process{Python: absolute(engineConfig.GetPython()), Source: absolute(engineConfig.GetSourceDir()), Data: absolute(engineConfig.GetDataDir()), Script: absolute("script/worker.py"), SignHost: engineConfig.GetSignHost(), SignPort: engineConfig.GetSignPort()}
+		workflow := &collect.Workflow{Repo: tasks, Credentials: credentials, Engine: runner}
+		jobhandler.Workflow = workflow
+		workerDone = make(chan struct{})
+		go func() { defer close(workerDone); workflow.Run(ctx) }()
 	}
 	h := serverhertz.New(cfg)
 	if cfg.GetDeployment().GetMode() == "local" {
@@ -65,4 +92,8 @@ func main() {
 	register(h)
 	log.Printf("%s: mode=%s address=%s", cfg.GetApp().GetName(), cfg.GetDeployment().GetMode(), cfg.GetServer().GetAddress())
 	h.Spin()
+	stop()
+	if workerDone != nil {
+		<-workerDone
+	}
 }

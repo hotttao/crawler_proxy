@@ -96,6 +96,146 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/jobs:
+        get:
+            tags:
+                - JobService
+            operationId: JobService_ListJobs
+            parameters:
+                - name: limit
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: offset
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/JobList'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+        post:
+            tags:
+                - JobService
+            operationId: JobService_SubmitJob
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SubmitRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Submission'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/jobs/{id}:
+        get:
+            tags:
+                - JobService
+            operationId: JobService_GetJob
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/JobView'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/jobs/{id}/cancel:
+        post:
+            tags:
+                - JobService
+            operationId: JobService_CancelJob
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/JobRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/JobView'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/jobs/{id}/results:
+        get:
+            tags:
+                - JobService
+            operationId: JobService_ListResults
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: offset
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ResultList'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/me:
         get:
             tags:
@@ -161,6 +301,69 @@ components:
             properties:
                 id:
                     type: string
+        JobList:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/JobView'
+                total:
+                    type: integer
+                    format: int32
+        JobRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+        JobView:
+            type: object
+            properties:
+                id:
+                    type: string
+                platform:
+                    type: string
+                operation:
+                    type: string
+                status:
+                    type: string
+                created_at:
+                    type: string
+                error_code:
+                    type: string
+                partial:
+                    type: boolean
+        Params:
+            type: object
+            properties:
+                keywords:
+                    type: string
+                urls:
+                    type: array
+                    items:
+                        type: string
+                max_items:
+                    type: integer
+                    format: int32
+                comments:
+                    type: boolean
+        ResultList:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ResultView'
+                total:
+                    type: integer
+                    format: int32
+        ResultView:
+            type: object
+            properties:
+                kind:
+                    type: string
+                payload_json:
+                    type: string
         Status:
             type: object
             properties:
@@ -177,6 +380,24 @@ components:
                         $ref: '#/components/schemas/GoogleProtobufAny'
                     description: A list of messages that carry the error details.  There is a common set of message types for APIs to use.
             description: 'The `Status` type defines a logical error model that is suitable for different programming environments, including REST APIs and RPC APIs. It is used by [gRPC](https://github.com/grpc). Each `Status` message contains three pieces of data: error code, error message, and error details. You can find out more about this error model and how to work with it in the [API Design Guide](https://cloud.google.com/apis/design/errors).'
+        Submission:
+            type: object
+            properties:
+                job_id:
+                    type: string
+                status:
+                    type: string
+        SubmitRequest:
+            type: object
+            properties:
+                platform:
+                    type: string
+                operation:
+                    type: string
+                credential_id:
+                    type: string
+                params:
+                    $ref: '#/components/schemas/Params'
         UploadRequest:
             type: object
             properties:
@@ -190,3 +411,4 @@ components:
 tags:
     - name: CredentialService
     - name: HealthService
+    - name: JobService
