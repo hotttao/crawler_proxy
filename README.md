@@ -39,3 +39,7 @@ cd media-harness
 ## 开发检查
 
 工具版本及安装方式见 [harness/README.md](harness/README.md)。在仓库根运行 `make generate` 生成配置与 API，`make generation-check` 验证重复生成，`make check` 检查 workspace 的公共模块及所有服务。启动：`cd crawler_proxy && go run .`。
+
+## 命令行
+
+[crawler-cli](crawler-cli/README.md) 通过 IDL 生成的 Hertz client 操作健康、身份、凭据、采集任务及结果。仓库根运行 `go run ./crawler-cli --help`；模块已纳入统一 `make check`。

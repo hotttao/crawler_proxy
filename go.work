@@ -1,8 +1,9 @@
 go 1.26.3
 
 use (
- ./harness
- ./hertz_gen
- ./hertz_infra
- ./crawler_proxy
+	./crawler-cli
+	./crawler_proxy
+	./harness
+	./hertz_gen
+	./hertz_infra
 )
