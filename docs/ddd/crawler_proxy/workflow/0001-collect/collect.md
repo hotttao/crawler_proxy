@@ -1,79 +1,115 @@
 ---
 name: collect
-description: 将个人凭据用于个人采集任务并返回结果
-participants: [caller, proxy, credential, crawl_job, worker, Pro]
+description: 用任务选定的授权异步采集，保存可核对的结果与终态
+participants: [caller, crawler_proxy, credential, crawl_job, worker, Pro]
 domains: [credential, crawl_job]
 ---
 
 ## 一句话说明
-用户提交任务，proxy 使用属于该用户的凭据运行 Pro，保存可查询结果。
+
+调用者提交一组采集目标，服务持久化任务，后台按原授权执行，调用者稍后按权限查询结果。
 
 ## 触发与结果
+
 | 项目 | 内容 |
 |---|---|
-| 触发 | 提交采集任务 |
-| 前置条件 | 部署模式确定 Owner，平台支持请求操作，凭据属于 Owner |
-| 成功 | 任务 succeeded，保存结构化结果 |
-| 失败 | failed 或 interrupted，保留已采集结果及错误码 |
+| 触发 | 用户或获准的 Agent 提交，后台轮询数据库队列 |
+| 前置条件 | 有效主体、提交权限、支持的操作、本人明确选定且符合用途的凭据 |
+| 成功结果 | 先返回任务 ID，完成后结果项和终态可一起查询 |
+| 失败结果 | 未受理则无新任务。执行失败、取消或中断按真实状态返回，可能已有部分结果 |
 
 ## 执行时间线
+
+Infra 目标流程。旧模式的差异见[变更记录](change.md)。
+
 ```mermaid
 sequenceDiagram
- participant U as 调用者
- participant P as Go proxy workflow
- participant C as credential
- participant J as crawl_job
- participant W as Python 采集进程
- participant E as Pro/平台
- U->>P: 提交请求（入口解析与身份验证）
- P->>C: 查询 Owner 的指定凭据
- C-->>P: 凭据引用
- P->>J: T1：创建 queued 任务并提交
- P-->>U: 202 job_id
- P->>J: 单调度循环领取最早 queued，T2：running
- P->>C: 按已授权引用获取当前有效凭据
- P->>W: 启动独立进程，私有管道传入任务配置与 Cookie
- W->>E: 请求平台数据
- E-->>W: 内容/商品数据
- W-->>P: 专用结果文件及退出码
- P->>J: T3：保存结果、错误及终态并提交
+    participant U as 调用者
+    participant P as collect
+    participant C as credential
+    participant J as crawl_job
+    participant W as Python 执行器
+    participant E as Pro 与站点
+    U->>P: 可信上下文、授权引用、目标、请求键
+    P->>J: 按 Owner 和键查已受理请求
+    alt 已有请求
+        J-->>U: 经入口授权后返回原任务或参数冲突
+    else 新请求
+        P->>C: T1 锁授权并核验引用、用途和期限
+        P->>J: T1 唯一写入 queued 并提交
+        P-->>U: 202 与 job_id
+    end
+    P->>J: T2 领取仍为 queued 的任务，提交 running
+    P->>C: T3 锁授权，复核原引用与任务，提交执行准入
+    alt 已失效或取消
+        P->>J: 按当前状态结束，不启动进程
+    else 允许执行
+        P->>W: 事务外启动独立进程，仅交付本次材料
+        W->>E: 按目标采集
+        opt 用户取消、撤销或到期
+            P->>J: T4 提交停止请求
+            P->>W: 请求退出并等待收尾
+        end
+        E-->>W: 已返回的观察
+        W-->>P: 已提交的结果和退出状态
+        P->>J: T5 锁任务，保存结果与最终状态并提交
+    end
+    U->>P: 重新认证后查询
+    P->>J: 校验归属与可见范围，分页读取
+    J-->>U: 经入口返回状态、完整性和许可字段
 ```
-步骤说明：T1 后客户端断开不取消任务。启动、平台访问均在数据库事务之外。执行时读取有效凭据是排队期间凭据可能撤销的业务检查，不是重复输入校验。worker 不拥有任务状态，结果由 crawl_job 决定是否接收。
+
+### 步骤说明
+
+先查受理回执，保证重试不会因原账号已撤销而误建任务。重放仍需当前读取权限。领取只给调度者执行资格。T3 在同一短事务内依次锁授权和任务，校验 running，只有通过才取得本次材料。T3 不写外站状态。提交后到启动间仍可能发生撤销，启动前检查停止标记，运行中持续检查。对已经释放的材料只能要求执行器停用，不能保证外站从未收到请求。
 
 ## 状态与不变量
-queued → running → succeeded/failed；queued → cancelled；running → cancelling → cancelled。服务重启将遗留 running/cancelling 标记 interrupted，queued 继续执行。终态不可覆盖；取消请求到达时若已终态则返回当前状态。部分数据保留并标注 partial，不能以数据非空判定成功。
+
+| 时点 | 决定方与规则 |
+|---|---|
+| 提交、领取、取消与收尾 | [CrawlJob](../../domain/0002-crawl_job/crawl_job.md) 管状态。连接断开不会取消已受理任务 |
+| 领取时凭据失效 | [credential](../../domain/0001-credential/credential.md) 拒绝释放，任务若已取消则取消优先，否则失败 |
+| 停止与完成并发 | 先提交停止标记者禁止后续成功覆盖，先提交终态者不再变化 |
+| 重启 | 单执行实例确认旧进程退出后，遗留 running、cancelling 转 interrupted，queued 等待复核，不自动重跑 |
 
 ## 关键参数
+
 | 参数 | 产生方 | 使用方 | 语义 |
 |---|---|---|---|
-| owner_id | 身份边界 | workflow/repo | 所有者 |
-| credential_id | 用户选择 | credential | 已绑定个人凭据 |
-| job_id | proxy | worker/结果查询 | 一次任务身份 |
+| owner_id | 身份边界 | 两领域 | 资源归属 |
+| credential_id | 所有者选择 | credential | 冻结的授权引用 |
+| request_key | 调用方 | crawl_job | 同一次提交的稳定标识，Infra 拟增 |
+| job_id | 采集服务 | 执行器与查询端 | 独立目录与结果归属 |
 
 ## 一致性边界
-| 事务 | 原子事实 | 不包含 |
+
+| 事务 | 原子事实 | 事务外的处理 |
 |---|---|---|
-| T1 | queued 任务 | 启动进程 |
-| T2 | running 状态 | 平台调用 |
-| T3 | 结果和任务终态 | 外部平台请求 |
-数据库任务表是首版持久队列；单实例单调度循环，无消息队列、Outbox、租约或分布式锁。
+| T1 | 授权检查与任务受理同库提交 | 返回回执，进程尚未启动 |
+| T2 | 条件领取一条任务 | 失败可重新轮询 |
+| T3 | 一致读取当前授权和任务，失败时持久化结束状态 | 提交成功后才启动进程 |
+| T4 | 取消状态。撤销触发时复用[授权流程 T2](../0004-authorize/authorize.md) | 观察停止标记、通知进程 |
+| T5 | 结果项、错误、完整性和任务终态 | 提交确认后再清理临时产物 |
+
+队列以 jobs 为事实来源，首版单调度循环。后台服务只对已受理的命令执行，不持久化平台访问令牌。跨域事务由 workflow 按授权、任务的固定锁顺序协调，禁止持锁等待外站。
 
 ## 幂等、重试与补偿
-提交每次创建新任务，首版不自动重试 POST。启动失败置 failed。平台重试沿用内核已有有限策略，禁止更换其他用户账号。服务重启不自动重跑执行中的任务；用户可创建新任务恢复，经归属校验使用原检查点。取消发送终止信号，等待可配置宽限后强制退出，不自动重新执行。
+
+| 步骤 | 幂等键 | 重试策略 | 补偿或恢复 |
+|---|---|---|---|
+| 受理 | Owner、请求键 | 同键同参返回原 ID，唯一冲突重新查询 | 异参拒绝，回执未知先对账 |
+| 领取与启动 | job_id 与 queued 条件 | 领取结果未知时查询，不能证明尚未执行则不二次启动 | 记录中断，重新采集需新请求 |
+| 终态保存 | job_id 与可完成状态 | 提交未知先查终态，允许对同一份已验证输出重试保存 | 失败保留私有输出待核对，不重跑外站操作 |
 
 ## 权限与失败
-local 模式 Owner 固定为 local；media_agent 模式 Owner 来自验证后的用户身份，服务身份本身不代表用户。查询、取消、结果和检查点仓库按 owner_id 定位，其他用户资源返回 404。凭据撤销后拒绝新的执行，并请求取消相关正在运行任务；已经发出的平台请求无法收回。插件断线不撤销已保存的凭据。
+
+| 情形 | 处理 |
+|---|---|
+| 无有效主体、操作权限不足或越权 | 拒绝操作。跨 Owner 与不存在保持相同响应。Workspace、Session 仅是经校验的调用上下文 |
+| 服务忙、引擎不可用或参数错误 | 未提交则无任务。可恢复故障使用原键重试，参数错误由调用方修正 |
+| 超时、异常退出 | 停止进程并导出已提交记录，保留失败原因。取消已提交时按取消收尾 |
+| 关闭页面、断线或晚到输出 | 继续已受理任务，重连后核权查询。终态之后忽略输出，不追加结果 |
 
 ## 结果事件
-无跨服务领域事件；客户端轮询任务状态。
 
-## Harness 映射
-HTTP 入口映射 biz/handler；编排与进程管理映射 biz/workflow；业务状态由 biz/service 和 domain 维护；持久化归 biz/dal；Python script 仅适配内核，不访问 proxy 数据库。
-
-
-## 当前实现与后续目标（2026-11-04）
-实现入口为 `biz/workflow/collect`，任务事务位于 `biz/dal/repo/job`，外部进程位于 `biz/shared/engine`。提交/领取/完成、Owner 查询隔离、排队和运行取消、重启 interrupted 已实现。执行前再次授权凭据，Cookie 经 stdin 传入。当前超时10分钟、取消宽限5秒为固定值。
-
-外置 worker 在原内核进程内注入唯一任务账号及独立 SQLite 输出；exporter 只导出该平台内容/评论表，Go 原子保存结果与终态。异常诊断不含异常消息和 Cookie。未实现上文的检查点恢复与撤销后自动取消运行任务；撤销会阻止排队任务执行时获取凭据。商品记录迁移仍属于后续能力。
-
-商品观察随原始视频详情在模型转换前提取，提交到任务SQLite。worker终止后exporter与内容记录一起交给Go，在T3同一事务落入job_results和任务终态。格式损坏不会伪装为无商品，已提交的其他记录仍由原有partial规则保留。原始详情没有商品时保存has_product=false的观察记录；旧任务没有该记录表示未采集，不等于无商品。
+无跨服务事件。用户轮询任务。入口在 biz/handler，编排在 [biz/workflow/collect](../../../../../crawler_proxy/biz/workflow/collect/)，执行适配在 [biz/shared/engine](../../../../../crawler_proxy/biz/shared/engine/) 和 script，数据库写入归 DAL。

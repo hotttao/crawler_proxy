@@ -1,72 +1,102 @@
 ---
 name: crawl_job
-description: 管理个人采集意图、执行状态和结果
-dependencies: []
-related_workflow: [collect]
+description: 管理个人采集意图、任务状态与采集结果
+dependencies: [credential]
+related_workflow: [collect, authorize]
 ---
 
 ## 一句话职责
-拥有任务状态、采集记录和检查点归属。
+
+保存一次获准采集的目标、凭据引用、进展、完成情况和可追溯的结果。
 
 ## 边界
+
 ### 做什么
-创建、查询、取消、完成任务，返回采集结果。
+
+受理任务、领取、取消、终态提交、重启恢复与按所有者查询。结果按任务归属，不跨用户去重。
+
 ### 不做什么
-不管理商品主档、不决定平台登录身份；内核负责平台协议。
+
+不判断站点授权的有效性，不定义站点协议，不维护商品主档、素材库或人物研究结论。
 
 ## 能力清单
+
 | 能力 | 说明 | 对外接口/函数 |
 |---|---|---|
-| 创建 | 持久化任务 | POST /v1/jobs |
-| 查询 | 本人任务/结果 | GET /v1/jobs/{id} |
-| 取消 | 排队取消或执行终止 | POST /v1/jobs/{id}/cancel |
-| 完成 | 接收 worker 输出 | 内部 workflow / Repo.Finish |
+| 提交 | 返回受理回执 | `SubmitJob`，Infra 幂等字段待 IDL 定义 |
+| 任务读取 | 列表、状态与恢复受理回执 | `ListJobs`、`GetJob`，按键查询待 IDL 定义 |
+| 领取、收尾与恢复 | 内部队列与结果提交 | `Claim`、`Finish`、`Recover` |
+| 取消 | 指定任务或失效凭据下的活动任务 | `CancelJob`，按引用停止为内部目标能力 |
+| 结果读取 | 按任务授权并分页 | `ListResults` |
 
 ## 聚合与不变量
+
 | 聚合根 | 包含对象 | 一致性边界 | 核心不变量 |
 |---|---|---|---|
-| CrawlJob | 状态、结果引用 | 单次状态变更与结果提交 | Owner 不变、终态不可覆盖 |
-ProductObservation 是结果值对象，无独立聚合。状态转换见 collect workflow。结果归属任务，不因相同视频 ID 跨用户去重。
+| CrawlJob | 目标与参数值对象、状态、结果项 JobResult 与商品观察 ProductObservation | 一次任务的状态变化，完成时原子提交结果 | 所有者、目标、账号引用不可更换。终态不可覆盖，结果不脱离任务独立修改 |
+
+| 当前状态 | 允许转换 | 条件 |
+|---|---|---|
+| queued | running、cancelled | 条件领取或排队时取消 |
+| running | succeeded、failed、cancelling、interrupted | 正常完成、失败、请求停止或执行中断 |
+| cancelling | cancelled、interrupted | 收尾确认或因重启无法确认停止结果 |
+| succeeded、failed、cancelled、interrupted | 无 | 重复取消返回当前状态。重新采集须创建新任务 |
+
+partial 只在非成功且存在已保存结果项时为真。成功表示指定范围内的本次操作完成，不证明某作者的全部内容均已采集。
 
 ## 领域事件
-无。
+
+无。已提交的任务状态可供查询，进程退出本身不能对外宣告任务完成。
 
 ## 数据模型
-### jobs
+
+对应[迁移 000004](../../../../../crawler_proxy/migrations/000004_jobs.up.sql)。拟增字段用于 Infra 重试，旧任务不补造请求键。
+
+### `jobs`
+
 | 字段 | 类型 | 含义 |
 |---|---|---|
-| id | uuid | 主键 |
+| id | uuid | 任务主键 |
 | owner_id | text | 所有者 |
-| credential_id | uuid | 凭据引用 |
-| platform / operation | text | 平台与操作 |
-| params | json | 无凭据请求参数 |
-| status | text | queued/running/cancelling/succeeded/failed/cancelled/interrupted |
-| error_code | text nullable | 结构化错误 |
-| partial | bool | 是否仅部分成功 |
-| created_at / finished_at | timestamp | 时间 |
-### results
-| 字段 | 类型 | 含义 |
-|---|---|---|
-| job_id / item_index | uuid / int | 联合主键 |
-| kind | text | content/comment/creator/product |
-| payload | json | 标准结构及平台字段 |
-### checkpoints
-| 字段 | 类型 | 含义 |
-|---|---|---|
-| id / job_id | uuid | 主键及任务引用 |
-| artifact_path | text | 服务端生成的私有路径 |
+| credential_id | uuid | 受理时确定的凭据引用 |
+| platform | text | 站点 |
+| operation | text | search 或 detail |
+| params | jsonb | 无秘密的结构化参数 |
+| status | text | 当前任务状态 |
+| error_code | text | 安全错误码，默认空串 |
+| partial | boolean | 是否保留部分结果 |
+| created_at | timestamptz | 受理时间 |
+| finished_at | timestamptz，可空 | 终态时间 |
+| request_key | text，可空，拟增 | Infra 入口要求提供，按所有者隔离 |
+
 #### 约束与索引
-jobs(owner_id, created_at)、jobs(status, created_at) 索引。结果、检查点通过所属任务过滤；客户端不能提供任意文件路径。
+
+主键 id，状态取值见状态表。保留 `jobs_owner_created(owner_id, created_at DESC)` 和 queued 部分索引 `jobs_queue(created_at)`。Infra 拟对非空键建立唯一索引 `(owner_id, request_key)`，按凭据停止任务使用 `(owner_id, credential_id)` 活动任务索引。凭据仅保存 ID，不与外部用户或工作区建外键。
+
+### `job_results`
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| job_id | uuid | 所属任务 |
+| item_index | integer | 任务内稳定序号 |
+| kind | text | 内容、评论或商品观察等来源类型 |
+| payload | jsonb | 该项的结构化观察 |
+
+#### 约束与索引
+
+主键 `(job_id, item_index)`，聚合内外键 `job_id → jobs.id`。检查点恢复不在本次模型中。任务私有输出文件不作为公开资源。
 
 ## 能力详细说明
-提交入口解析类型化参数；workflow 做凭据授权后创建任务。所有读写按 Owner 和 ID 查询。详情不包含 Cookie 或原始内核日志。无商品为 succeeded + products=[]；详情不可用或解析失败为明确错误，不伪装成无商品。价格缺失为 null，原始零值保留，单位未知时不转换。
+
+1. **提交。** [现有 IDL](../../../../../idl/crawler_proxy/job.proto)接受平台、操作、credential_id 和 params。search 需要关键词，detail 需要目标列表。受理后返回 202 和 job_id。Infra 同一请求键对照原凭据、站点、操作和规范化参数，等价时复用，不等价时冲突。保留回执至少覆盖任务存续期和允许重试窗口。
+2. **查询。** 按当前操作范围与 Owner 过滤后再分页、计数。越权任务与不存在统一 404。批量查询逐项判断，按输入顺序返回。
+3. **执行。** 最早的 queued 任务条件领取。只有活动任务可以提交输出，锁行后按当前状态判定终态，结果与完成时间一起提交。单实例启动恢复不能用于多个活跃副本。
+4. **取消。** 排队直接终止。运行中先记录停止请求，直到进程收尾才确认取消。授权撤销只影响该所有者和该凭据引用的活动任务，不删除历史结果。
+5. **结果。** 先验证任务归属，再按 item_index 分页。Infra 对外按允许字段投影，屏蔽凭据和诊断。抖音详情出现明确无商品观察时返回空商品集，缺失观察表示未采到，解析失败不能伪装为空。保留全部商品，缺价为 null，零价保持零，单位未知不换算。
 
 ## 关联关系
-仅以 credential_id 引用 credential，无同层 import。collect 协调跨领域行为。术语为 CrawlJob、ProductObservation。
 
-
-## 当前落地范围（2026-11-04）
-已建表 jobs、job_results（迁移000004），检查点表与商品记录尚未落地。job_results.kind 当前为原平台内容/评论表名，payload 为原始记录 JSON；HTTP 以 payload_json 字符串传输。终态和结果在同一事务保存，取消优先于晚到的成功完成，非成功且有记录时 partial=true。已验证 A/B 用户查询与取消隔离、部分结果保留和重启恢复。
-
-## 商品采集记录迁移（2026-11-05）
-抖音详情采集同时保存 ProductObservation，附属于任务及视频，kind=douyin_products。字段含 aweme_id、has_product、products、observed_at；每个商品保留 product_id/promotion_id、标题、图片URI/URL、四级分类和原始价格。价格缺失为null，零值保留；未知单位不换算。没有商品返回空列表；格式异常让任务失败，不能伪装为空。原始详情在Pro模型转换前提取，任务SQLite和最终job_results保存，不新增独立商品主档或跨用户去重。
+- 依赖的 Domain：[credential](../0001-credential/credential.md)，经流程协调，仅引用 ID。
+- 被依赖的 Domain：无。
+- 参与的 Workflow：[采集执行](../../workflow/0001-collect/collect.md)、[授权停止](../../workflow/0004-authorize/authorize.md)。
+- [术语](../../CONTEXT.md)：Owner、CrawlJob、JobResult、ProductObservation。
