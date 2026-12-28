@@ -1,6 +1,6 @@
 # ui_crawler
 
-使用本仓库 `harness/tools/new_ui` 从 media_agent 的 ui_example 生成，沿用 L0/L1/L2/L3 分层。独立运行验收后，再接 agent_platform plugin；目前不包含 plugin 注册或部署。
+早期由 media_agent 的 ui_example 生成，沿用 L0/L1/L2/L3 分层。独立运行验收后，再接 agent_platform plugin；目前不包含 plugin 注册或部署。
 
 ```bash
 # 仓库根，仅初始化时运行一次：

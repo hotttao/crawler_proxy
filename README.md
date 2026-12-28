@@ -1,45 +1,33 @@
-# media-harness
+# crawler_proxy
 
-媒体采集工程的父仓库。Go/Hertz proxy 在本仓库开发，采用 `harness/contributing/` 的规范，通过明确的 HTTP 协议接入 media_agent。默认本地部署无需 media_agent 登录；新 proxy 验收切换后替代旧 media_crawler。
+独立维护采集服务、管理端、CLI 和采集适配器。运行采集任务时读取同级 `../media_crawler/` 的上游项目。两个仓库独立提交，Go 工作区不依赖上游仓库或 Infra 工作区。
 
-## 获取与初始化
+| 目录 | 职责 |
+|---|---|
+| [crawler_proxy](crawler_proxy/) | Go/Hertz 入口、业务分层、迁移和 Python 适配器 |
+| [crawler-cli](crawler-cli/) / [ui_crawler](ui_crawler/) | 命令行和管理端 |
+| [idl](idl/) | 业务与启动配置协议 |
+| [internal](internal/) | 手写的 hertz_infra 和独立生成模块 hertz_gen |
+| [harness](harness/) | 开发规范、架构检查与本地工具 |
+| [deploy](deploy/) | IDL 生成规则、PostgreSQL Compose 与运行说明 |
+| [docs](docs/ddd/CONTEXT-MAP.md) | 领域设计和[既有接口规格](docs/spec/crawler-proxy.md) |
+
+## 本地验证
+
+先按 [工具链](harness/README.md) 准备 Go。生成代码已提交，日常构建和测试无需模板、Python 内核或数据库。
 
 ```bash
-git clone --branch proxy git@gitee.com:media-ai/media-harness.git
-cd media-harness
-./deploy/init.sh
+make check
+go run ./crawler-cli --help
+# 修改 IDL 后按需生成
+make idl crawler_proxy
+make hz-gen crawler_proxy
+make generate
+make generation-check
 ```
 
-所有已有子仓库由 `.gitmodules` 登记，父仓库只保存它们的提交引用。需要具备对应 Gitee 仓库的 SSH 访问权限。
+[本地运行](deploy/README.md)从仓库根开始。服务工作目录为 `crawler_proxy/`，默认读取 `../../media_crawler/MediaCrawlerPro-Python`。使用其他目录时，把 `CRAWLER_SOURCE` 设为内核的绝对路径。签名服务独立启动。数据库卷沿用原 Compose 项目名。运行数据、密钥与虚拟环境位于本仓库忽略的 `data/`，管理端使用本地 `ui_crawler/.env`。
 
-| 命令 | 行为 |
-| --- | --- |
-| `./deploy/init.sh init` | 初始化子模块，恢复父仓库记录的提交；默认命令 |
-| `./deploy/init.sh pull` | 当前父分支快进拉取，再恢复对应子模块提交 |
-| `./deploy/init.sh push` | 推送子模块当前分支已有提交，然后检查子模块提交已推送并推送父分支 |
-| `./deploy/init.sh status` | 显示父仓库与子模块状态 |
+## 仓库边界
 
-脚本不自动 commit，不强推、不自动 stash。`pull` 不把子模块升级到远端最新版本；升级须在对应子模块中显式进行并提交父仓库引用。遇到错误停止，前面成功的仓库操作不会自动回滚。
-
-## 修改与提交
-
-父仓库在 `proxy` 分支开发。修改某个子模块代码前，在该子模块执行 `git checkout -b proxy`；分支已存在时用 `git checkout proxy`。初始化后的子模块通常处于 detached HEAD，这是固定版本的正常状态。
-
-先在子模块提交变更，再在父仓库 `git add <子模块目录>` 并提交新引用，最后运行 `./deploy/init.sh push`。未提交变更不会被推送；只有已经初始化的子模块会执行分支推送，父仓库仍会检查其记录的提交是否已发布。
-
-## 设计
-
-- [设计 review](docs/review/crawler-proxy-design.md)
-- [领域设计](docs/ddd/CONTEXT-MAP.md)
-- [spec](docs/spec/crawler-proxy.md)
-- [实施计划](docs/plan/crawler-proxy.md)
-
-`harness/` 当前包含从原工程带来的规范和工具；其中部分工具依赖原 media_agent 的目录结构，不能将其存在视为已完成本仓库适配。
-
-## 开发检查
-
-工具版本及安装方式见 [harness/README.md](harness/README.md)。在仓库根运行 `make generate` 生成配置与 API，`make generation-check` 验证重复生成，`make check` 检查 workspace 的公共模块及所有服务。启动：`cd crawler_proxy && go run .`。
-
-## 命令行
-
-[crawler-cli](crawler-cli/README.md) 通过 IDL 生成的 Hertz client 操作健康、身份、凭据、采集任务及结果。仓库根运行 `go run ./crawler-cli --help`；模块已纳入统一 `make check`。
+保留原 `media-harness` 的代理相关历史（拆分点 `e5d020a`，筛选后提交 ID 变化）和 `media_harness` Go 命名空间。原父仓库继续管理上游子模块。这里不保存 MediaCrawlerPro 源码、项目模板或子模块指针。升级上游后按运行说明进行适配器回归。

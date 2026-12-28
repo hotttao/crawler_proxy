@@ -3,7 +3,7 @@ package job
 import (
 	"github.com/spf13/cobra"
 	"media_harness/crawler_cli/cmd/client"
-	model "media_harness/hertz_gen/model/crawler_proxy/job"
+	model "media_harness/internal/hertz_gen/model/crawler_proxy/job"
 )
 
 func New(s *client.Suite) *cobra.Command {

@@ -1,7 +1,7 @@
 # 本地运行与试用
 
 ```bash
-docker compose -f deploy/compose.yaml up -d --wait
+docker compose -f deploy/docker-compose/docker-compose.yml up -d --wait
 cd crawler_proxy
 go run .
 ```
@@ -11,7 +11,7 @@ API 地址为 http://127.0.0.1:8020，Go 服务不提供管理页面。独立管
 ## 浏览器扩展
 
 1. Chrome 打开 chrome://extensions（Edge 为 edge://extensions），开启开发者模式。
-2. 加载已解压的扩展程序，选择本项目 MediaCrawlerPro-CookieBridge/extension。已加载旧版时点击重新加载。
+2. 加载已解压的扩展程序，选择同级仓库的 `../media_crawler/MediaCrawlerPro-CookieBridge/extension`。已加载旧版时点击重新加载。
 3. 扩展中保留本机地址 http://127.0.0.1:8020，点击「保存并同步」。
 4. 在同一浏览器登录平台，再手动同步；默认 Cookie 更新也会自动同步。可在扩展中关闭自动同步。
 
@@ -34,15 +34,15 @@ CRAWLER_TEST_DATABASE_URL=postgres://... go test -tags=e2e ./e2e -run TestCreden
 
 ## 采集执行环境
 
-在仓库根准备 Python 3.11 环境（以下使用 uv）：
+以下命令从 crawler_proxy 仓库根执行。先在同级 media_crawler 仓库准备 Python 与 SignSrv 子模块，再用 uv 创建 Python 3.11 环境。
 
 ```bash
 uv venv --python 3.11 data/engine-venv
-uv pip install --python data/engine-venv/bin/python -r MediaCrawlerPro-Python/requirements.txt
+uv pip install --python data/engine-venv/bin/python -r ../media_crawler/MediaCrawlerPro-Python/requirements.txt
 uv venv --python 3.11 data/sign-venv
-uv pip install --python data/sign-venv/bin/python -c crawler_proxy/script/sign-constraints.txt -r MediaCrawlerPro-SignSrv/requirements.txt
+uv pip install --python data/sign-venv/bin/python -c crawler_proxy/script/sign-constraints.txt -r ../media_crawler/MediaCrawlerPro-SignSrv/requirements.txt
 # 签名服务需要 PATH 中有 node，另开终端保持运行：
-data/sign-venv/bin/python crawler_proxy/script/sign_service.py MediaCrawlerPro-SignSrv
+data/sign-venv/bin/python crawler_proxy/script/sign_service.py "${SIGN_SOURCE:-../media_crawler/MediaCrawlerPro-SignSrv}"
 ```
 
 签名服务监听回环地址8989。安装必须带 sign-constraints.txt，当前 xhshow 按原签名仓库 uv.lock 固定为0.1.9；0.2改变了签名方法参数，旧调用会返回500。随后启动 proxy 和 ui_crawler。engine.python/source_dir/data_dir 配置相对 proxy 工作目录；可用 CRAWLER_PYTHON、CRAWLER_SOURCE、CRAWLER_DATA 覆盖，签名地址用 SIGN_SRV_HOST / SIGN_SRV_PORT。

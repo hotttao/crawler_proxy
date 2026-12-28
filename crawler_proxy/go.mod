@@ -42,11 +42,11 @@ require (
 )
 
 require (
-	media_harness/hertz_gen v0.0.0
-	media_harness/hertz_infra v0.0.0
+	media_harness/internal/hertz_gen v0.0.0
+	media_harness/internal v0.0.0
 )
 
 replace (
-	media_harness/hertz_gen => ../hertz_gen
-	media_harness/hertz_infra => ../hertz_infra
+	media_harness/internal/hertz_gen => ../internal/hertz_gen
+	media_harness/internal => ../internal
 )

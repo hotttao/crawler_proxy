@@ -11,12 +11,12 @@ proxy 使用 Go + Hertz，采集适配脚本使用 Python。架构依据 media_a
 
 目录映射：
 - idl/crawler_proxy/*.proto：HTTP 契约，包含 api.* 与 google.api.http 双注解。
-- hertz_gen/model/crawler_proxy、hertz_gen/crawler_proxy：生成 DTO/client，禁止手工修改。
+- internal/hertz_gen/model/crawler_proxy、internal/hertz_gen/crawler_proxy：生成 DTO/client，禁止手工修改。
 - crawler_proxy/biz/{handler,router,middleware,domain,service,policy,workflow,dal,shared}：按 harness 分层；不创建无实际逻辑的空包。
-- crawler_proxy/biz/workflow/collect.go：串行调度与采集编排；进程启动、等待和退出处理就近放在同包 runner.go，不建立单实现的通用执行框架。
+- crawler_proxy/biz/workflow/collect/：串行调度与采集编排；进程启动、等待和退出处理位于 crawler_proxy/biz/shared/engine/，不建立单实现的通用执行框架。
 - crawler_proxy/biz/dal/{model,repo} 与 migrations/：GORM 持久化、SQL-first golang-migrate；使用 GORM Gen 时按迁移重新生成 query。
 - crawler_proxy/script/：薄 Python 适配入口、商品解析及对应测试；不包含用户管理、Web 框架或 proxy 数据库访问。
-- crawler_proxy/main.go：装配；统一由 hertz_infra/config.Load 加载 conf/local.yaml，经生成 Config 类型完成启动校验，再由 hertz_infra/serverhertz 创建 Hertz。
+- crawler_proxy/main.go：装配；统一由 internal/hertz_infra/config.Load 加载 conf/local.yaml，经生成 Config 类型完成启动校验，再由 internal/hertz_infra/serverhertz 创建 Hertz。
 
 handler 只做绑定、Command 转换与响应映射；领域对象无 JSON/ORM tag；service 不依赖生成 DTO、具体 DAL 或其他 service。跨领域和外部副作用归 workflow；只有 DAL 访问数据库。外部 media_agent client 按 biz/shared/client 规则装配。一次性逻辑内联，不预建 Provider 注册框架。
 

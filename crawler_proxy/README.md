@@ -12,7 +12,7 @@ go run .
 curl http://127.0.0.1:8020/health
 ```
 
-配置源：`idl/config/config.proto`；生成类型：`hertz_gen/config`；部署配置：`conf/local.yaml`。通过 `SERVER_ADDR` 和 `DEPLOYMENT_MODE` 覆盖 YAML 中的默认值，也可 `go run . -config <文件>`。配置只在共享 config.Load 边界校验，main 仅装配。media_agent 模式要求配置身份服务地址和自身访问源。
+配置源：`idl/config/config.proto`；生成类型：`internal/hertz_gen/config`；部署配置：`conf/local.yaml`。通过 `SERVER_ADDR` 和 `DEPLOYMENT_MODE` 覆盖 YAML 中的默认值，也可 `go run . -config <文件>`。配置只在共享 config.Load 边界校验，main 仅装配。media_agent 模式要求配置身份服务地址和自身访问源。
 
 服务 API 的唯一源为 `idl/crawler_proxy/*.proto`。根 Makefile 生成 model、router、client 和 `swagger/openapi.yaml`；允许填充 handler 函数体，不修改生成 router/model/client。
 

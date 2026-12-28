@@ -1,6 +1,4 @@
-# media-harness 开发工具
-
-本仓库采用 `media_harness` Go module 前缀，在 go.work 中维护 harness、hertz_gen、hertz_infra 和各服务。proxy 和 new_server 使用同一份最小启动模板、Proto 配置与 Hertz 创建入口。
+# crawler_proxy 开发工具
 
 ## 工具链
 
@@ -24,21 +22,10 @@ make check             # 格式、harness 测试、所有 workspace 服务/公�
 
 hook 可选启用：`git config core.hooksPath harness`。hook 执行根 `make check`，不重写或自动暂存文件。生成检查需要生成工具，可在变更 IDL 后单独运行。
 
-## 生成服务
+## 生成与目录
 
-```bash
-go run ./harness/tools/new_server/main.go -check another_service another-service 8021
-go run ./harness/tools/new_server/main.go another_service another-service 8021
-```
+从根目录运行 `make idl crawler_proxy` 生成共享模型和客户端，`make hz-gen crawler_proxy` 同步更新路由与处理器。配置源为 `idl/config/config.proto`，生成配置在 `internal/hertz_gen/config`，读取和校验归 `internal/hertz_infra/config`。各服务只在 `biz/` 维护自己的业务，CLI 和服务共用生成的协议。
 
-已有目录会拒绝覆盖。工具先检查环境，再生成 health IDL、DTO、Hertz 路由与入口，套用最小模板，更新 go.work、整理依赖并构建，最后生成客户端及 OpenAPI。当前 crawler_proxy 的启动模板与该生成器一致。
+本仓库不维护项目模板和脚手架。生成处理器可通过 `MEDIA_INFRA_DIR` 指向已有 media_infra，默认查找 `../../github/media_infra` 的 `internal/templates/server/hertz.yaml`。没有该文件时使用 hz 自带布局。现有接口在两种环境下都能重复生成。新增处理器需检查未实现分支，不能返回虚假成功。
 
-服务最初只含 health；数据库、业务聚合、认证和工作流按实际用例增加。不要在模板加入未使用的治理开关、空仓库接口或空领域包。
-
-## 规则与范围
-
-配置统一通过 `idl/config/config.proto → hertz_gen/config → hertz_infra/config.Load`，后者只在启动边界校验一次。`hertz_infra/serverhertz.New` 使用已校验配置创建服务。当前 local 监听回环，集成模式在身份协议完成前拒绝启动。
-
-架构检查在各服务内执行；共享 DTO/infra 的跨模块依赖、handler 对具体 DAL 的依赖也纳入检查。handler 可调用 service/workflow，禁止直接 import repo、GORM 或 database/sql。
-
-原工程 agent_* 测试、备份清理工具及 new_ui 仍是未适配资产，保留但不接入默认检查；harness 自身用显式包清单测试，服务及公共运行模块用 `go test ./...`。不运行原工程运维工具。
+`contributing/` 中来自原项目的示例以本仓库实际模块为准。检查工具保留 archcheck、deadcheck、gormgen。根命令不运行其他项目的集成测试和运维脚本。

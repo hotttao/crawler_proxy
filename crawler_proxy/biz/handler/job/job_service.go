@@ -9,7 +9,7 @@ import (
 	d "media_harness/crawler_proxy/biz/domain/job"
 	"media_harness/crawler_proxy/biz/middleware"
 	"media_harness/crawler_proxy/biz/workflow/collect"
-	pb "media_harness/hertz_gen/model/crawler_proxy/job"
+	pb "media_harness/internal/hertz_gen/model/crawler_proxy/job"
 	"strings"
 	"time"
 )

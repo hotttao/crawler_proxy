@@ -11,7 +11,7 @@ import (
 	d "media_harness/crawler_proxy/biz/domain/credential"
 	"media_harness/crawler_proxy/biz/middleware"
 	svc "media_harness/crawler_proxy/biz/service/credential"
-	pb "media_harness/hertz_gen/model/crawler_proxy/credential"
+	pb "media_harness/internal/hertz_gen/model/crawler_proxy/credential"
 )
 
 var Service *svc.Service

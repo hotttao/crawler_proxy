@@ -59,7 +59,7 @@ func TestArchitectureCLIInWorkspace(t *testing.T) {
 	}
 }
 
-// The parent repository has no go.mod/go.work yet; shared modules are not in
+// Shared modules in the parent workspace are not in
 // the service's go list ./... output, but must still obey layer boundaries.
 func TestStandaloneServiceRejectsSharedDTOAndSiblingDomain(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "archcheck")
@@ -67,17 +67,17 @@ func TestStandaloneServiceRejectsSharedDTOAndSiblingDomain(t *testing.T) {
 		t.Fatalf("%s %v", out, err)
 	}
 	for _, tc := range []struct{ target, rule string }{
-		{"media_harness/hertz_gen/model/example", "domain-must-not-import-outer-layers"},
+		{"media_harness/internal/hertz_gen/model/example", "domain-must-not-import-outer-layers"},
 		{"media_harness/worker/biz/domain/credential", "no-cross-domain-feature"},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			root := t.TempDir()
 			files := map[string]string{
-				"worker/go.mod":                              "module media_harness/worker\ngo 1.26.3\nrequire media_harness/hertz_gen v0.0.0\nreplace media_harness/hertz_gen => ../hertz_gen\n",
-				"hertz_gen/go.mod":                           "module media_harness/hertz_gen\ngo 1.26.3\n",
-				"hertz_gen/model/example/example.go":         "package example\n",
-				"worker/biz/domain/task/task.go":             "package task\nimport _ \"" + tc.target + "\"\n",
-				"worker/biz/domain/credential/credential.go": "package credential\n",
+				"worker/go.mod":                               "module media_harness/worker\ngo 1.26.3\nrequire media_harness/internal/hertz_gen v0.0.0\nreplace media_harness/internal/hertz_gen => ../internal/hertz_gen\n",
+				"internal/hertz_gen/go.mod":                   "module media_harness/internal/hertz_gen\ngo 1.26.3\n",
+				"internal/hertz_gen/model/example/example.go": "package example\n",
+				"worker/biz/domain/task/task.go":              "package task\nimport _ \"" + tc.target + "\"\n",
+				"worker/biz/domain/credential/credential.go":  "package credential\n",
 			}
 			for name, data := range files {
 				path := filepath.Join(root, name)

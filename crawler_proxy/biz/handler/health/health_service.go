@@ -7,7 +7,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
-	health "media_harness/hertz_gen/model/crawler_proxy/health"
+	health "media_harness/internal/hertz_gen/model/crawler_proxy/health"
 )
 
 var DeploymentMode, IdentityURL string

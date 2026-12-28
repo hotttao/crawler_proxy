@@ -1,5 +1,6 @@
 """Run the real adapter and account pool with a local, deterministic crawler."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,7 +15,8 @@ class WorkerTest(unittest.TestCase):
             root = Path(tmp)
             source = root / 'source'
             source.mkdir()
-            for child in (ROOT / 'MediaCrawlerPro-Python').iterdir():
+            upstream = ROOT.parent / 'media_crawler' / 'MediaCrawlerPro-Python'
+            for child in Path(os.environ.get('CRAWLER_SOURCE', upstream)).resolve().iterdir():
                 if child.name not in ('main.py', '__pycache__'):
                     (source / child.name).symlink_to(child)
             (source / 'main.py').write_text('''
@@ -25,6 +27,7 @@ from media_platform.douyin.client import DouYinApiClient
 from types import SimpleNamespace
 from media_platform.douyin.extractor import DouyinExtractor
 import json
+import os
 DouyinExtractor.extract_aweme_from_dict = lambda self, data: object()
 # Capture the parameters at the signing boundary; no platform or sign requests.
 async def capture_sign_input(self, uri, params):

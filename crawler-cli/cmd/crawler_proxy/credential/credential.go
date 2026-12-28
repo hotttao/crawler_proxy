@@ -5,7 +5,7 @@ import (
 	"github.com/spf13/cobra"
 	"io"
 	"media_harness/crawler_cli/cmd/client"
-	model "media_harness/hertz_gen/model/crawler_proxy/credential"
+	model "media_harness/internal/hertz_gen/model/crawler_proxy/credential"
 	"os"
 	"strings"
 )

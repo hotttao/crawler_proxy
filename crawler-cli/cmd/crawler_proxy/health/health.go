@@ -3,7 +3,7 @@ package health
 import (
 	"github.com/spf13/cobra"
 	"media_harness/crawler_cli/cmd/client"
-	model "media_harness/hertz_gen/model/crawler_proxy/health"
+	model "media_harness/internal/hertz_gen/model/crawler_proxy/health"
 )
 
 func New(s *client.Suite) *cobra.Command {

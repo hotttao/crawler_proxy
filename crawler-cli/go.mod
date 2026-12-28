@@ -5,7 +5,7 @@ go 1.26.3
 require (
 	github.com/cloudwego/hertz v0.10.5
 	github.com/spf13/cobra v1.10.2
-	media_harness/hertz_gen v0.0.0
+	media_harness/internal/hertz_gen v0.0.0
 )
 
 require (
@@ -28,4 +28,4 @@ require (
 	google.golang.org/protobuf v1.36.5 // indirect
 )
 
-replace media_harness/hertz_gen => ../hertz_gen
+replace media_harness/internal/hertz_gen => ../internal/hertz_gen

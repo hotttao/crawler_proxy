@@ -1,6 +1,6 @@
 # crawler-cli
 
-参考 media_agent/media-cli 的 Cobra 命令树：cmd/crawler_proxy 按服务分组，cmd/client 组合共享 Hertz client，所有请求调用 hertz_gen 的生成 client。独立 Go 模块由根 go.work 管理，无兄弟仓库依赖。
+参考 media_agent/media-cli 的 Cobra 命令树：cmd/crawler_proxy 按服务分组，cmd/client 组合共享 Hertz client，所有请求调用 internal/hertz_gen 的生成 client。独立 Go 模块由根 go.work 管理，无兄弟仓库依赖。
 
 在仓库根构建、运行：
 

@@ -99,8 +99,8 @@ func main() {
 
 			if isInternal {
 				toRel = normalizeArchPath(relDir(root, to.Dir))
-			} else if strings.HasPrefix(imp, "media_harness/hertz_gen/") || strings.HasPrefix(imp, "media_harness/hertz_infra/") {
-				toRel = strings.TrimPrefix(imp, "media_harness/")
+			} else if strings.HasPrefix(imp, "media_harness/internal/hertz_gen/") || strings.HasPrefix(imp, "media_harness/internal/hertz_infra/") {
+				toRel = strings.TrimPrefix(imp, "media_harness/internal/")
 				isInternal = true
 			}
 
