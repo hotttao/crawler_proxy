@@ -2,7 +2,7 @@
 
 2026-12-29 · [实现规格](../../spec/0001_crawler_proxy/0006_infra.md) · [验收入口](#checks) · [进度索引](../README.md)
 
-**从 P1 开始。** 先用合成数据完成只读链路，对齐实际请求、响应和权限后再做写操作。每个领域的协议与迁移、业务实现、跨领域流程分开提交。每阶段记录提交号、验证命令、通过范围和仍未验证项。原部署的通过记录不能替代 Infra 验收。
+**P1 本地验收通过，待复核只读接口。** 先用合成数据完成只读链路，对齐实际请求、响应和权限后再做写操作。每个领域的协议与迁移、业务实现、跨领域流程分开提交。每阶段记录提交号、验证命令、通过范围和仍未验证项。原部署的通过记录不能替代 Infra 验收。
 
 | 阶段 | 前置 | 可独立验收的交付 |
 |---|---|---|
@@ -24,12 +24,27 @@
 
 依赖 P0。按[运行身份](../../spec/0001_crawler_proxy/0006_infra.md#identity)和[接口表](../../spec/0001_crawler_proxy/0006_infra.md#contracts)进行。
 
-- [ ] P1.1 在 config IDL 与启动装配中增加独立 infra 模式。补加载测试和路由枚举，复验 local、media_agent。缺配置拒绝启动，旧凭据上传、旧管理入口在新模式不可达。
-- [ ] P1.2 新建管理 IDL，先实现 me、能力清单。验证平台测试签发者、公钥轮换、错误受众、过期、伪造来源、路径和操作不匹配。不要改平台签发实现。
-- [ ] P1.3 用两个所有者、同一浏览器来源、不同任务的固定数据实现任务列表、详情、结果分页。服务端过滤早于计数与分页。核对跨用户 ID、混合批次、未知状态、空结果与无商品观察。
-- [ ] P1.4 生成协议、客户端、路由与 OpenAPI。记录一组允许和拒绝的脱敏请求，核对现有 IDL、响应格式和状态码。把差异记录在规格对应小节。
+- [x] P1.1 在 config IDL 与启动装配中增加独立 infra 模式。补加载测试和路由枚举，复验 local、media_agent。缺配置拒绝启动，旧凭据上传、旧管理入口在新模式不可达。
+- [x] P1.2 新建管理 IDL，先实现 me、能力清单。验证平台测试签发者、公钥轮换、错误受众、过期、伪造来源、路径和操作不匹配。不要改平台签发实现。
+- [x] P1.3 用两个所有者、同一浏览器来源、不同任务的固定数据实现任务列表、详情、结果分页。服务端过滤早于计数与分页。核对跨用户 ID、混合批次、未知状态、空结果与无商品观察。
+- [x] P1.4 生成协议、客户端、路由与 OpenAPI。记录一组允许和拒绝的脱敏请求，核对现有 IDL、响应格式和状态码。把差异记录在规格对应小节。
 
 **验收**　未启动 Python、未连接媒体站点时，允许的读取可完成，越权不泄露对象存在或总数。完成一次只读接口对照，再进入跨领域写入。
+
+### 2026-12-29 验收记录
+
+| 提交 | 已验证范围 |
+|---|---|
+| `c658560` | 独立配置、ES256 定向凭据。覆盖令牌有效期和受众、签名、来源、操作、方法与路径、轮换和 JWKS 不可达 |
+| `e3e2174` | Job 过滤、分页快照与结果字段白名单，保留旧读接口和已有表 |
+| `360e209` | 增量 IDL、Go 客户端、OpenAPI，见[对照与样例](../../spec/0001_crawler_proxy/0006_infra.md#p1) |
+| `0d35c29` | 仅挂载三条路由，完成 [HTTP 测试](../../../crawler_proxy/infra_test.go)及[双用户数据库验收](../../../crawler_proxy/infra_postgres_test.go) |
+
+`make generation-check crawler_proxy`、`make check`、`go vet ./crawler_proxy/... ./internal/hertz_infra/...` 和 `go test -p 1 -race -count=1 ./crawler_proxy/... ./internal/hertz_infra/...` 均通过。在断开外网的 PostgreSQL 16 临时容器内，`TestCredentialLifecycle` 和 `TestInfraPostgres` 均通过。分别覆盖原部署回归、相同浏览器来源下两位用户的总数和分页、混合批次、部分结果、空结果及商品观察。未改迁移。
+
+另用临时测试程序调用 Infra 工作区现有 `callerassertion.Load / SignService / PublicKeys` 及一次性密钥，在容器内用仅能读取两张任务表的角色启动服务。真实 HTTP 验证身份、任务与能力查询成功，未授权命令 403，固定长度和分块超限请求均为 413，旧上传接口 404。既有 running 任务未变化，未创建密钥或任务目录。该项是一次性兼容性核验，常规测试使用同格式的合成签发者。
+
+未发布服务、安装插件、绑定工作区或接入真实账号。等待复核命令与响应后进入 P2。P3 至 P5 的写入流程继续关闭。
 
 ## P2 · 隔离工作区只读联调
 
@@ -97,7 +112,7 @@ make generate crawler_proxy
 make generation-check crawler_proxy
 make check
 go run ./crawler-cli --help
-test -n "$CRAWLER_TEST_DATABASE_URL" && go test -tags=e2e -count=1 -v ./crawler_proxy/e2e
+test -n "$CRAWLER_TEST_DATABASE_URL" && go test -tags=e2e -count=1 -v ./crawler_proxy ./crawler_proxy/e2e
 data/engine-venv/bin/python -B -m unittest discover -s crawler_proxy/script
 data/sign-venv/bin/python -B crawler_proxy/script/tests_sign/test_sign.py
 npm --prefix ui_crawler run test

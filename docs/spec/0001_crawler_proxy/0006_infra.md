@@ -1,6 +1,6 @@
 # Media Crawler 接入 Infra 的实现规格
 
-2026-12-29 · 设计基线，尚未实现 · [开发计划](../../plan/0001_crawler_proxy/0004_infra.md) · [领域边界](../../ddd/crawler_proxy/BOUNDARY.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md)
+2026-12-29 · [P1 只读接口已实现](#p1)，其余为设计目标 · [开发计划](../../plan/0001_crawler_proxy/0004_infra.md) · [领域边界](../../ddd/crawler_proxy/BOUNDARY.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md)
 
 用户在浏览器 A 确认抖音甲的详情采集权限，提交任务 J。A 后来登录丁，J 只能继续按甲的原授权执行或停止。不得替换为丁、同一人的其他浏览器账号或另一用户的授权。调用者只看到获准的结果和账号摘要。
 
@@ -11,7 +11,7 @@
 | 位置 | 实现责任 |
 |---|---|
 | `idl/config/config.proto`、`internal/hertz_infra/config`、`crawler_proxy/main.go` | 增加 infra 部署模式和独立配置，启动时选定路由、身份适配、执行循环 |
-| `idl/crawler_proxy/infra.proto`（拟增）、`biz/handler`、`biz/middleware` | 管理协议及双注解、入口认证和参数翻译。MCP 采用专用 HTTP 适配器，共用业务命令，不经本机 HTTP 回调 |
+| [infra.proto](../../../idl/crawler_proxy/infra.proto)、`biz/handler`、`biz/middleware` | 管理协议及双注解、入口认证和参数翻译。MCP 采用专用 HTTP 适配器，共用业务命令，不经本机 HTTP 回调 |
 | `biz/domain/{credential,job}`、`biz/service` | 授权资格、任务状态转换和只读用例。只接收已核验主体、结构化参数和仓储接口 |
 | `biz/workflow/{authorize,collect}` | 跨聚合事务、外部账号核验、执行准入、停止及恢复。统一事务上下文，仓储不得各自另开连接提交 |
 | `biz/dal/repo`、`migrations` | 条件更新、锁、唯一性、分页与版本化 SQL。禁止 AutoMigrate |
@@ -24,7 +24,7 @@
 
 ## 2. 运行身份
 
-按 [ServiceSpec 标准](../../../../../github/media_infra/docs/interface/service_spec.md) 使用平台定向身份。配置项拟为 `DEPLOYMENT_MODE=infra`、`CRAWLER_INFRA_ISSUER`、`CRAWLER_INFRA_JWKS_URL`、`DATABASE_URL`、`COOKIE_KEY_FILE`、`CRAWLER_DATA`。固定签发者与可信 JWKS 来源，使用独立库、密钥和任务目录，缺配置拒绝启动。沿用 `CRAWLER_PYTHON`、`CRAWLER_SOURCE` 和 `SIGN_SRV_HOST/PORT`。引擎不可用时保留查询，拒绝新执行。只运行一个执行实例。
+按 [ServiceSpec 标准](../../../../../github/media_infra/docs/interface/service_spec.md) 使用平台定向身份。配置文件为 [infra.yaml](../../../crawler_proxy/conf/infra.yaml)，支持 `DEPLOYMENT_MODE=infra`、`CRAWLER_INFRA_ISSUER`、`CRAWLER_INFRA_JWKS_URL`、`DATABASE_URL`、`COOKIE_KEY_FILE`、`CRAWLER_DATA`。固定签发者与可信 JWKS 来源，使用独立库、密钥和任务目录，缺配置拒绝启动。沿用 `CRAWLER_PYTHON`、`CRAWLER_SOURCE` 和 `SIGN_SRV_HOST/PORT`。引擎不可用时保留查询，拒绝新执行。只运行一个执行实例。
 
 - 每请求校验 Bearer。仅接受已配置签发者的 ES256 签名，按 kid 查固定公钥集，核对 `purpose=service`、唯一受众 `service:media-crawler`、非空 sub、iat、exp、最长 60 秒、来源、代理、方法和最终路径。未知密钥刷新一次，无法验证拒绝。只记录 correlation_id、policy_revision、操作与安全结果码。
 - 本库固定一个签发者，以 sub 原值作 owner_id。更换签发者必须隔离存储或明确迁移。拒绝来自请求体、明文头、用户名或 browser_id 的身份，禁止回退个人 Token、旧身份、匿名或远端 OAuth。
@@ -68,6 +68,49 @@
 - limit 默认 20，范围 1–20，offset 非负，时间使用 UTC RFC3339。请求及响应分别限 1 MiB。大结果缩小分页并返回 next_offset，单项仍超限报 result_too_large。禁止静默截断、透传原始 payload_json、内部路径或日志。
 - 结构错误、未知字段、空批、重复写键或重复取消目标在副作用前整批拒绝。独立业务项逐项提交，按输入序号给出 `{index,data}` 或 `{index,error:{code,retryable}}`。混合结果返回 200，提交全部受理返回 202。MCP 正常响应使用工具内容表达结果，协议错误与工具执行错误分开。
 - HTTP 失败统一 `{error:{code,retryable},correlation_id}`。401 身份无效，403 来源或操作未授权，404 资源不存在或不属于本人，409 引用失效或请求键冲突，413 体积超限，422 参数错误，503 身份依赖、存储或引擎不可用。提交结果未知先核对回执，不向调用者暴露内部异常。
+
+<a id="p1"></a>
+
+### P1 接口对照与验收样例
+
+2026-12-29 已在独立进程验证 [Infra 装配](../../../crawler_proxy/main.go)、[管理入口](../../../crawler_proxy/biz/handler/infra/)和[只读查询](../../../crawler_proxy/biz/service/job/)。当前路由如下。生成的 [OpenAPI](../../../crawler_proxy/swagger/openapi.yaml) 包含三种部署的接口并集，实际开放范围由[路由装配](../../../crawler_proxy/router.go)决定。
+
+| 路由 | local / media_agent | infra |
+|---|---|---|
+| `GET /health` | 保留原语义 | 无认证，仅 `{"status":"ok"}` |
+| `GET /v1/me` | 只返回 `id` | 复用 IdentityView，增量返回 `workspace_id`、`operations`，需 `session.read` |
+| `POST /v1/catalog` | 404 | 仅允许经过签名授权的四个读取命令 |
+| 旧凭据、任务 REST 路由 | 保留 | 未注册，返回 404 |
+| `POST /mcp` | 未注册 | P2 再接入 |
+
+面板令牌须有 `source=panel`、`actor=control_plane` 和工作区。所有者固定取 `sub`，不按工作区、请求头或浏览器 ID 重新指定。样例使用合成用户 alice，省略 Authorization 值和真实追踪标识。
+
+**允许**　`POST /v1/catalog`，令牌包含 `list_crawl_capabilities`。
+
+```json
+{"operation":"list_crawl_capabilities","arguments":{}}
+```
+
+HTTP 200。当前没有可执行的站点授权，`ready` 固定为 false。
+
+```json
+{"data":{"items":[],"ready":false}}
+```
+
+**拒绝**　同一路径，令牌缺少 `get_crawl_jobs`。在查库前返回 HTTP 403。
+
+```json
+{"operation":"get_crawl_jobs","arguments":{"job_ids":["00000000-0000-4000-8000-000000000001"]}}
+```
+
+```json
+{"error":{"code":"forbidden","retryable":false},"correlation_id":"test-call"}
+```
+
+- `list_crawl_jobs` 在数据库中按本人和状态筛选，计数和分页使用同一个只读快照。按创建时间倒序、任务 ID 升序排列。尚未完成时省略 `finished_at`。
+- `get_crawl_jobs` 保持输入顺序，`index` 从 0 开始。混合批次中的外人 ID 和不存在的 ID 均为 `not_found`。`list_crawl_results` 单独查询此类任务统一返回 404。
+- 结果按 `item_index` 排序。`fields` 是字符串映射。首批仅返回抖音的 `platform`、合法的 `aweme_id`、`observed_at`、视频标题或商品观察标记。`has_product` 仅在标记与商品数组一致时返回 `"true"` 或 `"false"`，缺少观察时省略。未审核的类型显示 `unknown`，不返回原始内容、凭据或任务参数。
+- 输入使用 IDL 的原始字段名和 JSON 类型。重复字段、未知字段、null、用字符串传分页数字均返回 422。请求和响应分别限制为 1 MiB。大页缩减后按 `next_offset` 续读，单项超限返回 413。
 
 <a id="credential"></a>
 

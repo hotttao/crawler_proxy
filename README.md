@@ -28,6 +28,10 @@ make generation-check
 
 [本地运行](deploy/README.md)从仓库根开始。服务工作目录为 `crawler_proxy/`，默认读取 `../../media_crawler/MediaCrawlerPro-Python`。使用其他目录时，把 `CRAWLER_SOURCE` 设为内核的绝对路径。签名服务独立启动。数据库卷沿用原 Compose 项目名。运行数据、密钥与虚拟环境位于本仓库忽略的 `data/`，管理端使用本地 `ui_crawler/.env`。
 
+## Infra 只读服务
+
+按照[隔离部署说明](deploy/README.md#infra)启动 `conf/infra.yaml`。P1 支持面板身份、能力发现、本人任务和结果查询。[接口对照](docs/spec/0001_crawler_proxy/0006_infra.md#p1)记录了实际响应、权限和后续范围。
+
 ## 仓库边界
 
 保留原 `media-harness` 的代理相关历史（拆分点 `e5d020a`，筛选后提交 ID 变化）和 `media_harness` Go 命名空间。原父仓库继续管理上游子模块。这里不保存 MediaCrawlerPro 源码、项目模板或子模块指针。升级上游后按运行说明进行适配器回归。
