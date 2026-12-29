@@ -10,7 +10,7 @@
 | [internal](internal/) | 手写的 hertz_infra 和独立生成模块 hertz_gen |
 | [harness](harness/) | 开发规范、架构检查与本地工具 |
 | [deploy](deploy/) | IDL 生成规则、PostgreSQL Compose 与运行说明 |
-| [docs](docs/ddd/CONTEXT-MAP.md) | 领域设计和[既有接口规格](docs/spec/crawler-proxy.md) |
+| [docs](docs/ddd/CONTEXT-MAP.md) | 领域设计、[实现规格](docs/spec/0001_crawler_proxy/0006_infra.md) 和[开发计划](docs/plan/0001_crawler_proxy/0004_infra.md) |
 
 ## 本地验证
 

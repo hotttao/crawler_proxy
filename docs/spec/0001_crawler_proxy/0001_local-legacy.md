@@ -3,7 +3,7 @@
 
 ## 部署与身份
 DEPLOYMENT_MODE=local|media_agent，默认 local。local 固定 owner_id=local，不调用 media_agent；默认仅监听 127.0.0.1。认证来源在部署时固定，集成模式身份验证失败绝不回退 local。local 不支持不受信任多人共享网络；跨机器访问须显式配置部署入口，不默认为公网匿名服务。
-集成模式通过 media_agent 现有身份边界取得验证后的 user_id。实现前核对签发者、接收方、签名/有效期及代理用户语义；不得信任裸 X-User-ID，也不能拿 workspace 或服务账号替代个人。当前已核对 /api/auth/me，使用业务 User.id，配置及验证见 crawler_proxy/server-mode.md。
+集成模式通过 media_agent 现有身份边界取得验证后的 user_id。实现前核对签发者、接收方、签名/有效期及代理用户语义；不得信任裸 X-User-ID，也不能拿 workspace 或服务账号替代个人。当前已核对 /api/auth/me，使用业务 User.id，配置及验证见 [服务器模式](0005_server-mode.md)。
 
 ## 技术选型与分层
 proxy 使用 Go + Hertz，采集适配脚本使用 Python。架构依据 media_agent/harness/contributing/architecture.md、idl.md、config.md。Python 是复用 Pro 的执行依赖，不是 Web 层的语言约束。
