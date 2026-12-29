@@ -72,3 +72,69 @@ time.sleep(60)
 		t.Fatal("cancel did not terminate worker")
 	}
 }
+
+func TestRecoveryAndOutputIsolation(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 required")
+	}
+	root := t.TempDir()
+	p := &Process{Python: python, Data: root, Source: root, Script: filepath.Join(root, "worker.py"), Isolated: true}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("main.py", "")
+	write("worker.py", `from pathlib import Path
+Path("results.sqlite").write_bytes(b"fixture")`)
+	write("export_results.py", `from pathlib import Path
+import sys
+(Path(sys.argv[2])/"results.json").write_text("[] trailing")`)
+	if !p.Ready() {
+		t.Fatal("expected local fixture ready")
+	}
+	lock, err := p.workerLock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.CheckRecovery(t.Context()) == nil {
+		t.Fatal("restarted over an active process")
+	}
+	lock.Close()
+	if err := p.CheckRecovery(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	const id = "00000000-0000-4000-8000-000000000001"
+	run := func(id string) error {
+		_, err := p.Run(t.Context(), d.Job{ID: id, Platform: "dy"}, []byte("test"))
+		return err
+	}
+	if err := run(id); err == nil || err.Error() != "invalid worker output" {
+		t.Fatalf("invalid export accepted: %v", err)
+	}
+	if err := run(id); !os.IsExist(err) {
+		t.Fatal("reused a previous task folder")
+	}
+	if err := run("../escape"); err == nil {
+		t.Fatal("accepted directory traversal")
+	}
+	if p.Cleanup("../escape") == nil {
+		t.Fatal("unsafe cleanup")
+	}
+	other := &Process{Data: root, Isolated: true}
+	if other.Cleanup(id) != nil {
+		t.Fatal("cleanup should skip unknown jobs")
+	}
+	if _, err := os.Stat(filepath.Join(root, id)); err != nil {
+		t.Fatal("removed output owned by another process")
+	}
+	if err := p.Cleanup(id); err != nil {
+		t.Fatal(err)
+	}
+	write("worker.py", "pass")
+	if err := run(id); err == nil || err.Error() != "missing worker database" {
+		t.Fatalf("missing database accepted: %v", err)
+	}
+}
