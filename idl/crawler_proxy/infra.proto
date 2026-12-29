@@ -15,7 +15,7 @@ service InfraService {
 }
 
 message CatalogRequest {
-  // list_crawl_capabilities, list_crawl_jobs, get_crawl_jobs or list_crawl_results.
+  // One exact operation from the panel grant and local capability set.
   string operation = 1;
   CatalogArguments arguments = 2;
 }
@@ -26,6 +26,16 @@ message CatalogArguments {
   optional string status = 3;
   repeated string job_ids = 4;
   optional string job_id = 5;
+  optional string credential_id = 6;
+  optional string platform = 7;
+  optional string operation = 8;
+  optional bool comments = 9;
+  optional string browser_id = 10;
+  repeated string purposes = 11;
+  optional string expires_at = 12;
+  optional string intent_id = 13;
+  // An opaque confirmation reference. Never send a cookie or a site token.
+  optional string proof_ref = 14;
 }
 
 message CatalogError {
@@ -46,6 +56,9 @@ message CatalogData {
   optional string status = 4;
   optional bool partial = 5;
   optional bool ready = 6;
+  optional string intent_id = 7;
+  optional string confirm_before = 8;
+  CatalogItem authorization = 9;
 }
 
 // Each operation returns a single kind of item. A batch lookup wraps
@@ -67,4 +80,11 @@ message CatalogItem {
   map<string,string> fields = 14;
   optional bool comments = 15;
   optional int32 max_items = 16;
+  string credential_id = 17;
+  string label = 18;
+  string expires_at = 19;
+  string intent_id = 20;
+  string browser_id = 21;
+  repeated string purposes = 22;
+  optional int64 stopping = 23;
 }

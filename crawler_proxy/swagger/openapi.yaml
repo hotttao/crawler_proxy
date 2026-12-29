@@ -297,6 +297,27 @@ components:
                         type: string
                 job_id:
                     type: string
+                credential_id:
+                    type: string
+                platform:
+                    type: string
+                operation:
+                    type: string
+                comments:
+                    type: boolean
+                browser_id:
+                    type: string
+                purposes:
+                    type: array
+                    items:
+                        type: string
+                expires_at:
+                    type: string
+                intent_id:
+                    type: string
+                proof_ref:
+                    type: string
+                    description: An opaque confirmation reference. Never send a cookie or a site token.
         CatalogData:
             type: object
             properties:
@@ -316,6 +337,12 @@ components:
                     type: boolean
                 ready:
                     type: boolean
+                intent_id:
+                    type: string
+                confirm_before:
+                    type: string
+                authorization:
+                    $ref: '#/components/schemas/CatalogItem'
         CatalogError:
             type: object
             properties:
@@ -363,6 +390,22 @@ components:
                 max_items:
                     type: integer
                     format: int32
+                credential_id:
+                    type: string
+                label:
+                    type: string
+                expires_at:
+                    type: string
+                intent_id:
+                    type: string
+                browser_id:
+                    type: string
+                purposes:
+                    type: array
+                    items:
+                        type: string
+                stopping:
+                    type: string
             description: |-
                 Each operation returns a single kind of item. A batch lookup wraps
                  an individual job in data or returns an error at the same input index.
@@ -371,7 +414,7 @@ components:
             properties:
                 operation:
                     type: string
-                    description: list_crawl_capabilities, list_crawl_jobs, get_crawl_jobs or list_crawl_results.
+                    description: One exact operation from the panel grant and local capability set.
                 arguments:
                     $ref: '#/components/schemas/CatalogArguments'
         CatalogResponse:
