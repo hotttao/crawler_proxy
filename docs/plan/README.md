@@ -2,7 +2,7 @@
 
 | 服务 | 当前计划 | 状态 | 规格 |
 |---|---|---|---|
-| crawler_proxy | [Infra 接入与分阶段验收](0001_crawler_proxy/0004_infra.md) | 2026-12-29 P1 本地验收通过，待复核后进入 P2 | [实现规格](../spec/0001_crawler_proxy/0006_infra.md) |
+| crawler_proxy | [Infra 接入与分阶段验收](0001_crawler_proxy/0004_infra.md) | 2026-12-29 隔离联调、授权、任务及回退已验证，真实站点与生产发布待确认 | [实现规格](../spec/0001_crawler_proxy/0006_infra.md) |
 
 ## 历史计划
 

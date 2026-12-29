@@ -28,9 +28,11 @@ make generation-check
 
 [本地运行](deploy/README.md)从仓库根开始。服务工作目录为 `crawler_proxy/`，默认读取 `../../media_crawler/MediaCrawlerPro-Python`。使用其他目录时，把 `CRAWLER_SOURCE` 设为内核的绝对路径。签名服务独立启动。数据库卷沿用原 Compose 项目名。运行数据、密钥与虚拟环境位于本仓库忽略的 `data/`，管理端使用本地 `ui_crawler/.env`。
 
-## Infra 只读服务
+## Infra 工作区服务
 
-按照[隔离部署说明](deploy/README.md#infra)启动 `conf/infra.yaml`。P1 支持面板身份、能力发现、本人任务和结果查询。[接口对照](docs/spec/0001_crawler_proxy/0006_infra.md#p1)记录了实际响应、权限和后续范围。
+按照[隔离部署说明](deploy/README.md#infra)启动 `conf/infra.yaml`，再按[工作区接入说明](deploy/0001_platform/README.md)构建插件、选择声明和验证回退。Agent 仅能发现公开能力，面板按当前浏览者查询本人任务。服务默认只读。
+
+授权、任务提交和停止流程使用合成证明确认过。当前二进制不含可信站点核验方，无法签发真实授权或启动 Infra 采集。见[实现范围](docs/spec/0001_crawler_proxy/0006_infra.md#delivery)和[验收记录](docs/plan/0001_crawler_proxy/0004_infra.md#acceptance)。
 
 ## 仓库边界
 

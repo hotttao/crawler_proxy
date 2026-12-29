@@ -12,7 +12,7 @@ API 地址为 http://127.0.0.1:8020，Go 服务不提供管理页面。独立管
 
 ## Infra 只读部署
 
-使用 [infra.yaml](../crawler_proxy/conf/infra.yaml)，默认监听 `127.0.0.1:8023`。先在专用 PostgreSQL 库使用迁移工具按顺序应用 [000001 至 000004](../crawler_proxy/migrations/)。运行账户只需连接数据库、使用目标 schema 和对 `jobs`、`job_results` 的 SELECT 权限。不要复用 local 或 media_agent 的数据库、密钥或任务目录。每个数据库只接受同一签发者的用户标识。程序检查配置完整性，资源之间的隔离由部署方确认。
+使用 [infra.yaml](../crawler_proxy/conf/infra.yaml)，默认监听 `127.0.0.1:8023`。先在专用 PostgreSQL 库使用迁移工具按顺序应用 [000001 至 000006](../crawler_proxy/migrations/)。运行账户只需连接数据库、使用目标 schema 和对 `jobs`、`job_results` 的 SELECT 权限。不要复用 local 或 media_agent 的数据库、密钥或任务目录。每个数据库只接受同一签发者的用户标识。程序检查配置完整性，资源之间的隔离由部署方确认。
 
 由运行环境注入以下配置，避免把生产值写入文件。
 
@@ -21,7 +21,11 @@ API 地址为 http://127.0.0.1:8020，Go 服务不提供管理页面。独立管
 | `CRAWLER_INFRA_ISSUER` | 与签名中的 `iss` 完全相同 |
 | `CRAWLER_INFRA_JWKS_URL` | 固定公钥集 URL。两项身份配置均要求 HTTPS，本机测试可用回环地址的 HTTP |
 | `DATABASE_URL` | 专用库的只读连接串 |
-| `COOKIE_KEY_FILE`、`CRAWLER_DATA` | 预留独立密钥文件和任务目录路径。P1 不读写这两项资源 |
+| `COOKIE_KEY_FILE`、`CRAWLER_DATA` | 预留独立密钥文件和任务目录路径。只读模式不读写这两项资源 |
+| `CRAWLER_INFRA_MANAGE` | 默认 false。显式启用后处理到期记录，并允许另行签名授权的撤销、取消命令 |
+| `CRAWLER_INFRA_EXECUTE` | 默认 false。要求管理模式和受信任的站点核验方。当前发行版没有接通核验方，设为 true 时启动会报错 |
+
+上述只读权限针对随附的[面板策略](0001_platform/policy-panel.json)。如另行批准授权查询，按需授予 `credentials` 元数据的读权限。管理模式另需 `account_authorizations`、`credentials` 和 `jobs` 的读、锁行和更新权限。勿对生产库执行 down。关闭执行前先停写、停止领取并核实在途任务，回退时保留授权和请求键。
 
 从仓库根目录执行，`DEPLOYMENT_MODE` 若设置必须为 `infra`。
 
@@ -30,7 +34,7 @@ cd crawler_proxy
 go run . -config conf/infra.yaml
 ```
 
-`GET /health` 只报告进程存活。`GET /v1/me` 和 `POST /v1/catalog` 要求平台对具体方法、路径和操作签发的面板凭据，见[请求示例](../docs/spec/0001_crawler_proxy/0006_infra.md#p1)。不会自动迁移、恢复运行中任务、启动 Python 或连接站点。下文的扩展上传和采集步骤只适用于原部署。
+[工作区接入](0001_platform/README.md)提供 MCP、面板和策略声明及隔离验收脚本。`GET /health` 只报告进程存活。`GET /v1/me` 和 `POST /v1/catalog` 要求平台对具体方法、路径和操作签发的面板凭据，见[请求示例](../docs/spec/0001_crawler_proxy/0006_infra.md#p1)。不会自动迁移、恢复运行中任务、启动 Python 或连接站点。下文的扩展上传和采集步骤只适用于原部署。
 
 ## 浏览器扩展
 

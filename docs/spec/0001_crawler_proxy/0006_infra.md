@@ -1,12 +1,12 @@
 # Media Crawler 接入 Infra 的实现规格
 
-2026-12-29 · [P1 只读接口已实现](#p1)，其余为设计目标 · [开发计划](../../plan/0001_crawler_proxy/0004_infra.md) · [领域边界](../../ddd/crawler_proxy/BOUNDARY.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md)
+2026-12-29 · [实际交付范围](#delivery) · 隔离平台已验收 · [开发计划](../../plan/0001_crawler_proxy/0004_infra.md) · [领域边界](../../ddd/crawler_proxy/BOUNDARY.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md)
 
 用户在浏览器 A 确认抖音甲的详情采集权限，提交任务 J。A 后来登录丁，J 只能继续按甲的原授权执行或停止。不得替换为丁、同一人的其他浏览器账号或另一用户的授权。调用者只看到获准的结果和账号摘要。
 
 ## 1. 服务边界与装配
 
-一个 `crawler_proxy` Go 服务提供 HTTP MCP 和管理 API，服务 ID 拟为 `media-crawler`。Python 每次仅执行一项任务。上游源码留在同级 media_crawler，UI、CLI 均无数据库访问权。以下新路由、配置、迁移、限制和工具名称是首版实现约定。当前已有的 [credential.proto](../../../idl/crawler_proxy/credential.proto)、[job.proto](../../../idl/crawler_proxy/job.proto) 与旧数据库不得被当作已经支持 Infra。
+一个 `crawler_proxy` Go 服务提供 HTTP MCP 和管理 API，服务 ID 为 `media-crawler`。Python 每次仅执行一项任务。上游源码留在同级 media_crawler，UI、CLI 均无数据库访问权。以下新路由、配置、迁移、限制和工具名称是首版实现约定。当前已有的 [credential.proto](../../../idl/crawler_proxy/credential.proto)、[job.proto](../../../idl/crawler_proxy/job.proto) 与旧数据库不得被当作已经支持 Infra。
 
 | 位置 | 实现责任 |
 |---|---|
@@ -16,7 +16,7 @@
 | `biz/workflow/{authorize,collect}` | 跨聚合事务、外部账号核验、执行准入、停止及恢复。统一事务上下文，仓储不得各自另开连接提交 |
 | `biz/dal/repo`、`migrations` | 条件更新、锁、唯一性、分页与版本化 SQL。禁止 AutoMigrate |
 | `biz/shared/engine`、`script/` | 受控启动、任务目录、输出校验和回收。上游不持有本服务数据库权限 |
-| `ui_crawler`、`deploy/0001_platform/`（拟增） | 面板组件与独立 JS、service.yaml、无密钥运行策略样例。生成物归 `internal/hertz_gen` 和服务 swagger，不手改 |
+| `ui_crawler`、[deploy/0001_platform](../../../deploy/0001_platform/) | 面板组件与独立 JS、service.yaml、无密钥运行策略样例。生成物归 `internal/hertz_gen` 和服务 swagger，不手改 |
 
 模式固定为 `local`、`media_agent` 或 `infra`。前两者保留现有 `/v1/*`、默认端口与身份语义。infra 仅挂无敏感信息的 `GET /health`、`POST /mcp` 和下表批准的管理路由。不得同时注册旧路由后仅靠前端隐藏。尤其拒绝旧的凭据直传。测试入口沿用现有测试装配，生产无模拟身份开关。
 
@@ -67,7 +67,7 @@
 - 仅允许受支持的组合。detail 要求 1–100 个本站目标，每项最多 4096 字节。search 要求非空关键词，最多 1000 字节。两者互斥。max_items 默认 20，范围 1–100，comments 默认 false。固定首个验证用例为抖音单条详情，其他站点与操作逐项通过后加入能力清单。
 - limit 默认 20，范围 1–20，offset 非负，时间使用 UTC RFC3339。请求及响应分别限 1 MiB。大结果缩小分页并返回 next_offset，单项仍超限报 result_too_large。禁止静默截断、透传原始 payload_json、内部路径或日志。
 - 结构错误、未知字段、空批、重复写键或重复取消目标在副作用前整批拒绝。独立业务项逐项提交，按输入序号给出 `{index,data}` 或 `{index,error:{code,retryable}}`。混合结果返回 200，提交全部受理返回 202。MCP 正常响应使用工具内容表达结果，协议错误与工具执行错误分开。
-- HTTP 失败统一 `{error:{code,retryable},correlation_id}`。401 身份无效，403 来源或操作未授权，404 资源不存在或不属于本人，409 引用失效或请求键冲突，413 体积超限，422 参数错误，503 身份依赖、存储或引擎不可用。提交结果未知先核对回执，不向调用者暴露内部异常。
+- HTTP 失败统一 `{error:{code,retryable},correlation_id}`。401 身份无效，403 来源或操作未授权，404 资源不存在或不属于本人，409 引用失效或请求键冲突，413 体积超限，415 请求媒体类型不支持，422 参数错误，503 身份依赖、存储或引擎不可用。提交结果未知先核对回执，不向调用者暴露内部异常。
 
 <a id="p1"></a>
 
@@ -79,9 +79,9 @@
 |---|---|---|
 | `GET /health` | 保留原语义 | 无认证，仅 `{"status":"ok"}` |
 | `GET /v1/me` | 只返回 `id` | 复用 IdentityView，增量返回 `workspace_id`、`operations`，需 `session.read` |
-| `POST /v1/catalog` | 404 | 仅允许经过签名授权的四个读取命令 |
+| `POST /v1/catalog` | 404 | 默认策略仅给四个读取命令，其他操作见下表 |
 | 旧凭据、任务 REST 路由 | 保留 | 未注册，返回 404 |
-| `POST /mcp` | 未注册 | P2 再接入 |
+| `POST /mcp` | 未注册 | 已接入，Agent 仅可发现公开能力 |
 
 面板令牌须有 `source=panel`、`actor=control_plane` 和工作区。所有者固定取 `sub`，不按工作区、请求头或浏览器 ID 重新指定。样例使用合成用户 alice，省略 Authorization 值和真实追踪标识。
 
@@ -112,15 +112,36 @@ HTTP 200。当前没有可执行的站点授权，`ready` 固定为 false。
 - 结果按 `item_index` 排序。`fields` 是字符串映射。首批仅返回抖音的 `platform`、合法的 `aweme_id`、`observed_at`、视频标题或商品观察标记。`has_product` 仅在标记与商品数组一致时返回 `"true"` 或 `"false"`，缺少观察时省略。未审核的类型显示 `unknown`，不返回原始内容、凭据或任务参数。
 - 输入使用 IDL 的原始字段名和 JSON 类型。重复字段、未知字段、null、用字符串传分页数字均返回 422。请求和响应分别限制为 1 MiB。大页缩减后按 `next_offset` 续读，单项超限返回 413。
 
+<a id="delivery"></a>
+
+### P2–P6 实际交付范围
+
+[管理 IDL](../../../idl/crawler_proxy/infra.proto) 包括以下操作。每个请求取平台签名中的操作集合与本地开放范围的交集。默认发布声明及示例策略仅开放第一行。测试中的签发者、授权核验方和模拟执行器不编入正式服务。
+
+| 操作 | 服务端约束 | 结果 |
+|---|---|---|
+| `list_crawl_capabilities`、`list_crawl_jobs`、`get_crawl_jobs`、`list_crawl_results` | 面板按本人读取。MCP 只允许第一项，即使签名包含其他命令也不能直接调用 | 见 P1 样例 |
+| `list_crawl_accounts`、`list_crawl_authorizations`、`get_crawl_authorization` | 面板另行批准，按本人及授权 ID 或意图查询。账号列表还校验站点、用途和到期时间 | `items` 或 `authorization`，不含材料和原始账号 |
+| `get_crawl_submission` | 按本人和 `request_key` 查任务，停写期间仍能对账 | `submission` |
+| `revoke_crawl_authorization`、`cancel_crawl_jobs` | 要求 `manage=true` 和对应签名。重复撤销不影响新授权 | 授权摘要含 `stopping`，任务按下标返回状态 |
+| `begin_crawl_authorization`、`confirm_crawl_authorization` | 需安装可信核验方、独立密钥并启用执行。开始接收 `browser_id,platform,purposes,expires_at`，确认接收 `intent_id,proof_ref` | `intent_id,confirm_before` 或 `authorization` |
+| `submit_crawl_jobs` | 同上，必须有可用执行器与有效的原授权。首个受控用例仅接受 dy/detail，单条 15–25 位数字 ID 或官方 `https://www.douyin.com/video/<id>`，关闭评论 | 全部受理返回 202，部分失败返回 200，单项失败使用对应状态码 |
+
+**当前启动边界。** [服务装配](../../../crawler_proxy/infra.go) 通过 [Verifier](../../../crawler_proxy/biz/workflow/authorize/authorize.go) 接收可信核验实现。当前构建没有经过批准的实现，`execute=true` 时拒绝启动，不能靠环境变量启用模拟证明。默认服务不读写密钥或执行目录。无工作进程或引擎不可用时，能力返回未就绪，查询和回执独立运行。
+
+**授权差异。** 在原意图表上增加待确认的用途与期限两列，用来与证明逐项比对。新意图最长 5 分钟有效，不能越过授权到期时间。旧模式保留原接口，同时排除带意图的授权和带请求键的任务。迁移前数据库仍可读写。
+
+**执行和保留。** 单个调度实例持有 PostgreSQL 会话锁，子进程继承私有目录中的文件锁。重启时沿用同一主机和目录，先确认旧进程已退出。Infra 输出在写入前重建白名单字段，只保留经审核的内容摘要和必要的商品观察数值。未知价格保存 null，零价仍为 0。数据库提交确认后清理本次创建的临时目录，未知提交先核对终态，不改用新账号或重新请求站点。查询端再次过滤，商品细节、评论、媒体链接不开放给面板。
+
 <a id="credential"></a>
 
 ## 4. Credential 和逐站授权
 
-对应[凭据模型](../../ddd/crawler_proxy/domain/0001-credential/credential.md)与[授权流程](../../ddd/crawler_proxy/workflow/0004-authorize/authorize.md)。拟新增 `000005_account_authorizations.up.sql` 及配对 down 文件。保留 000001–000004 不改，所有新增约束先用旧库样本和空库双向验证。
+对应[凭据模型](../../ddd/crawler_proxy/domain/0001-credential/credential.md)与[授权流程](../../ddd/crawler_proxy/workflow/0004-authorize/authorize.md)。已增加 [000005](../../../crawler_proxy/migrations/000005_account_authorizations.up.sql) 及配对 down 文件。保留 000001–000004 不改，所有新增约束先用旧库样本和空库双向验证。
 
 | 表 | 字段及约束 |
 |---|---|
-| account_authorizations（新增） | `owner_id text, device_id uuid, platform text` 联合主键。`pending_intent_id uuid, confirm_before timestamptz` 同空或同非空，非空意图唯一 |
+| account_authorizations（新增） | `owner_id text, device_id uuid, platform text` 联合主键。`pending_intent_id uuid, confirm_before timestamptz, pending_purposes text[], pending_expires_at timestamptz` 四列同空或同非空，非空意图唯一 |
 | credentials（已有） | `id uuid` 主键，`owner_id text, device_id uuid, platform text, encrypted_cookie bytea, status text, updated_at timestamptz`。保留 active 部分唯一索引 (owner_id,device_id,platform) 和按用户、平台查询索引 |
 | credentials（增量） | `intent_id uuid, account_ref text, purposes text[], expires_at timestamptz`。非空 intent_id 唯一，旧记录可全空。Infra 写入要求全部有效，purposes 非空，仅读取完整记录。状态沿用 active、invalid、revoked |
 
@@ -136,7 +157,7 @@ HTTP 200。当前没有可执行的站点授权，`ready` 固定为 false。
 
 ## 5. CrawlJob 与异步执行
 
-对应[任务模型](../../ddd/crawler_proxy/domain/0002-crawl_job/crawl_job.md)与[采集流程](../../ddd/crawler_proxy/workflow/0001-collect/collect.md)。拟新增 `000006_job_request_keys.up.sql` 及配对 down 文件。
+对应[任务模型](../../ddd/crawler_proxy/domain/0002-crawl_job/crawl_job.md)与[采集流程](../../ddd/crawler_proxy/workflow/0001-collect/collect.md)。已增加 [000006](../../../crawler_proxy/migrations/000006_job_request_keys.up.sql) 及配对 down 文件。
 
 | 表 | 字段及约束 |
 |---|---|
@@ -184,20 +205,20 @@ plugin:
   bundle: ./dist/media-crawler.js
 ```
 
-以下为面板只读阶段的独立策略示例。生产合并到已有配置，保留其他服务。MCP 单独发布时去掉 saas_url、ui_panel、routes。管理入口的 session.read 用于读取当前身份，列出的其他权限仅控制界面提示。开放写入时同时核对 catalog 操作清单与服务端业务开关。
+完整制品见[工作区接入目录](../../../deploy/0001_platform/README.md)。以下为面板只读阶段的独立策略示例。生产合并到已有配置，保留其他服务。MCP 单独发布时去掉 saas_url、ui_panel、routes。管理入口的 session.read 用于读取当前身份，列出的其他权限仅控制界面提示。开放写入时同时核对 catalog 操作清单与服务端业务开关。
 
 ```json
 {
   "issuer":"https://infra.example.com",
   "services":[{
     "id":"media-crawler","provider_id":"crawler-provider",
-    "grant_revision":"1","policy_revision":"1","enabled":false,
+    "grant_revision":"1","policy_revision":"2","enabled":false,
     "mcp_url":"https://crawler.example.com/mcp",
     "saas_url":"https://crawler.example.com/v1","ui_panel":"media-crawler",
     "agent":["list_crawl_capabilities"],
     "routes":[
-      {"method":"GET","path":"/v1/me","panel":["session.read","list_crawl_jobs","get_crawl_jobs","list_crawl_results"]},
-      {"method":"POST","path":"/v1/catalog","panel":["list_crawl_jobs","get_crawl_jobs","list_crawl_results"]}
+      {"method":"GET","path":"/v1/me","panel":["session.read","list_crawl_capabilities","list_crawl_jobs","get_crawl_jobs","list_crawl_results"]},
+      {"method":"POST","path":"/v1/catalog","panel":["list_crawl_capabilities","list_crawl_jobs","get_crawl_jobs","list_crawl_results"]}
     ]
   }]
 }
