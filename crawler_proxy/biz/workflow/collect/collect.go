@@ -3,10 +3,11 @@ package collect
 import (
 	"context"
 	"errors"
-	"github.com/google/uuid"
 	"log"
-	d "media_harness/crawler_proxy/biz/domain/job"
 	"time"
+
+	"github.com/google/uuid"
+	d "media_harness/crawler_proxy/biz/domain/job"
 )
 
 type Credentials interface {
@@ -60,40 +61,54 @@ func (w *Workflow) Run(ctx context.Context) {
 			}
 			continue
 		}
-		runCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			poll := time.NewTicker(250 * time.Millisecond)
-			defer poll.Stop()
-			for {
-				select {
-				case <-runCtx.Done():
-					return
-				case <-poll.C:
-					current, e := w.Repo.Get(runCtx, j.OwnerID, j.ID)
-					if e == nil && current.Status == "cancelling" {
-						cancel()
-						return
-					}
-				}
+		results, status, code := execute(ctx, w.Engine, j, cookie, func(ctx context.Context) error {
+			current, err := w.Repo.Get(ctx, j.OwnerID, j.ID)
+			if err == nil && current.Status == "cancelling" {
+				return d.ErrInvalidTransition
 			}
-		}()
-		results, runErr := w.Engine.Run(runCtx, j, cookie)
-		cancel()
-		<-done
-		clear(cookie)
-		status, code := "succeeded", ""
-		if runErr != nil {
-			status, code = "failed", "engine_error"
-		}
-		if ctx.Err() != nil {
-			status, code = "interrupted", "service_stopped"
-		}
+			return nil
+		})
 		finishCtx, finishCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if e := w.Repo.Finish(finishCtx, j, status, code, results); e != nil {
 			log.Print("job completion persistence failed")
 		}
 		finishCancel()
+	}
+}
+
+// execute is the common process boundary. The caller supplies its own
+// mode-specific stop check. No database transaction spans engine execution.
+func execute(ctx context.Context, engine Engine, j d.Job, material []byte, check func(context.Context) error) ([]d.Result, string, string) {
+	defer clear(material)
+	runCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		poll := time.NewTicker(250 * time.Millisecond)
+		defer poll.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-poll.C:
+				if check(runCtx) != nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	results, err := engine.Run(runCtx, j, material)
+	stopped := runCtx.Err() != nil
+	cancel()
+	<-done
+	switch {
+	case ctx.Err() != nil:
+		return results, "interrupted", "service_stopped"
+	case stopped || err != nil:
+		return results, "failed", "engine_error"
+	default:
+		return results, "succeeded", ""
 	}
 }
