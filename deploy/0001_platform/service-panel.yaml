@@ -1,0 +1,14 @@
+apiVersion: nap.service/v1
+id: media-crawler
+label: Media Crawler
+description: 查询采集能力及本人获准访问的任务
+group: Tools
+mcp:
+  url: https://crawler.example.com/mcp
+saas_url: https://crawler.example.com/v1
+ui_panel: media-crawler
+plugin:
+  id: media-crawler-web
+  version: "1.0.0"
+  lazy: true
+  bundle: ./dist/media-crawler.js

@@ -4,5 +4,7 @@
   "src/foundation/components/request-state.tsx": "08e766f216e30aafb7a7a2047f3ec6aa",
   "src/pages/jobs/list.tsx": "8584f17db85511c8af9615bbd5eec2a0",
   "src/pages/jobs/create.tsx": "47c86db4908c36576eec24033aed2afd",
-  "src/pages/results/list.tsx": "df1c4ef8efb0073bdbac2bdb0d36eda1"
+  "src/pages/results/list.tsx": "df1c4ef8efb0073bdbac2bdb0d36eda1",
+  "src/plugin.tsx": "3df200261302290f521207423fe6cb44",
+  "src/pages/infra/panel.tsx": "8cad72be1c801c829a80b3b03892e374"
 }

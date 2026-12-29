@@ -1,0 +1,26 @@
+{
+  "issuer": "https://infra.example.com",
+  "services": [{
+    "id": "media-crawler",
+    "provider_id": "crawler-provider",
+    "grant_revision": "1",
+    "policy_revision": "2",
+    "enabled": false,
+    "mcp_url": "https://crawler.example.com/mcp",
+    "saas_url": "https://crawler.example.com/v1",
+    "ui_panel": "media-crawler",
+    "agent": ["list_crawl_capabilities"],
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/v1/me",
+        "panel": ["session.read", "list_crawl_capabilities", "list_crawl_jobs", "get_crawl_jobs", "list_crawl_results"]
+      },
+      {
+        "method": "POST",
+        "path": "/v1/catalog",
+        "panel": ["list_crawl_capabilities", "list_crawl_jobs", "get_crawl_jobs", "list_crawl_results"]
+      }
+    ]
+  }]
+}

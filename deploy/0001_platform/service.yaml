@@ -1,0 +1,7 @@
+apiVersion: nap.service/v1
+id: media-crawler
+label: Media Crawler
+description: 查询采集能力
+group: Tools
+mcp:
+  url: https://crawler.example.com/mcp

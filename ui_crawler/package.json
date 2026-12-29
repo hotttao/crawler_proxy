@@ -73,6 +73,7 @@
 		"dev": "vite",
 		"prebuild": "node scripts/check-node-version.mjs",
 		"build": "tsc -b && vite build",
+		"build:plugin": "tsc -b && vite build --config vite.plugin.config.ts && node scripts/check-plugin.mjs",
 		"lint": "biome lint .",
 		"lint:fix": "biome lint --write .",
 		"format": "biome format --write .",

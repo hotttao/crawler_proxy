@@ -1,0 +1,12 @@
+{
+  "issuer": "https://infra.example.com",
+  "services": [{
+    "id": "media-crawler",
+    "provider_id": "crawler-provider",
+    "grant_revision": "1",
+    "policy_revision": "1",
+    "enabled": false,
+    "mcp_url": "https://crawler.example.com/mcp",
+    "agent": ["list_crawl_capabilities"]
+  }]
+}
