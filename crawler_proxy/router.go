@@ -21,5 +21,6 @@ func registerInfra(h *server.Hertz, auth panel.Authenticator, jobs *jobsvc.Servi
 	h.Use(panel.Access(auth, jobs))
 	h.GET("/health", panel.Health)
 	h.GET("/v1/me", panel.Identity)
+	h.POST("/mcp", panel.MCP)
 	infrarouter.Register(h)
 }

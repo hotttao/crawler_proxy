@@ -55,11 +55,15 @@ func (f panelFixture) bearer(t *testing.T, owner, path string, ops ...string) st
 	if path == "/v1/me" {
 		method = "GET"
 	}
+	source, actor := "panel", "control_plane"
+	if path == "/mcp" {
+		source, actor = "agent", "agent_gateway"
+	}
 	now := time.Now().Unix()
 	token := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
 		"iss": "https://issuer.test", "aud": "service:media-crawler", "sub": owner,
 		"iat": now, "exp": now + 60, "jti": rand.Text(), "purpose": "service",
-		"source": "panel", "actor": "control_plane", "workspace_id": "demo", "method": method,
+		"source": source, "actor": actor, "workspace_id": "demo", "method": method,
 		"path": path, "operations": ops, "policy_revision": "p1", "correlation_id": "test-call",
 	})
 	token.Header["kid"] = "test"
@@ -95,7 +99,7 @@ func TestInfraSurface(t *testing.T) {
 		routes = append(routes, r.Method+" "+r.Path)
 	}
 	slices.Sort(routes)
-	if !slices.Equal(routes, []string{"GET /health", "GET /v1/me", "POST /v1/catalog"}) {
+	if !slices.Equal(routes, []string{"GET /health", "GET /v1/me", "POST /mcp", "POST /v1/catalog"}) {
 		t.Fatalf("registered %v", routes)
 	}
 	legacy := server.New()

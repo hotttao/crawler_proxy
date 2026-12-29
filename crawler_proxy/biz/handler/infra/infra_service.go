@@ -6,8 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"slices"
 	"time"
 
@@ -45,24 +43,12 @@ func Catalog(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	id := r.claims.CorrelationID
-	var body []byte
-	if c.Request.IsBodyStream() {
-		var err error
-		body, err = io.ReadAll(io.LimitReader(c.Request.BodyStream(), maxBytes+1))
-		if err != nil {
-			fail(c, 422, "invalid_request", id)
-			return
-		}
-	} else {
-		body = c.Request.Body()
-	}
-	if len(body) > maxBytes {
-		fail(c, 413, "request_too_large", id)
+	body, ok := jsonBody(c, id)
+	if !ok {
 		return
 	}
 	req, decoded := decode(body)
-	media, _, err := mime.ParseMediaType(string(c.ContentType()))
-	if err != nil || media != "application/json" || !decoded {
+	if !decoded {
 		fail(c, 422, "invalid_request", id)
 		return
 	}

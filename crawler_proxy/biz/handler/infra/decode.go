@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"mime"
+
+	"github.com/cloudwego/hertz/pkg/app"
 	"unicode/utf8"
 
 	pb "media_harness/internal/hertz_gen/model/crawler_proxy/infra"
@@ -45,4 +48,27 @@ func object(body []byte, allowed map[string]any) bool {
 	}
 	_, err := dec.Token()
 	return err == io.EOF
+}
+
+func jsonBody(c *app.RequestContext, id string) ([]byte, bool) {
+	media, _, err := mime.ParseMediaType(string(c.ContentType()))
+	if err != nil || media != "application/json" {
+		fail(c, 415, "unsupported_media_type", id)
+		return nil, false
+	}
+	var body []byte
+	if c.Request.IsBodyStream() {
+		body, err = io.ReadAll(io.LimitReader(c.Request.BodyStream(), maxBytes+1))
+		if err != nil {
+			fail(c, 422, "invalid_request", id)
+			return nil, false
+		}
+	} else {
+		body = c.Request.Body()
+	}
+	if len(body) > maxBytes {
+		fail(c, 413, "request_too_large", id)
+		return nil, false
+	}
+	return body, true
 }

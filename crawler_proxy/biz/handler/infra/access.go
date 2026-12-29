@@ -1,4 +1,4 @@
-// Package infra exposes the read-only, platform-authenticated panel API.
+// Package infra exposes the platform-authenticated panel and MCP APIs.
 package infra
 
 import (
@@ -39,13 +39,13 @@ func Health(_ context.Context, c *app.RequestContext) {
 	c.JSON(200, map[string]string{"status": "ok"})
 }
 
-// Access binds the verified panel grant and the read service to this request.
+// Access binds the verified route grant and application services to this request.
 // All other routes are absent in Infra mode. Don't use a normalized alias or
 // a caller-supplied workspace header to establish authorization.
 func Access(auth Authenticator, jobs *jobsvc.Service) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		path := string(c.Path())
-		if path != "/v1/me" && path != "/v1/catalog" {
+		if path != "/v1/me" && path != "/v1/catalog" && path != "/mcp" {
 			c.Next(ctx)
 			return
 		}
@@ -63,7 +63,7 @@ func Access(auth Authenticator, jobs *jobsvc.Service) app.HandlerFunc {
 			fail(c, 403, "forbidden", rid)
 		case err != nil || claims == nil || claims.Subject == "":
 			fail(c, 401, "invalid_credential", rid)
-		case claims.Source != "panel" || claims.WorkspaceID == "":
+		case claims.WorkspaceID == "" || path == "/mcp" && claims.Source != "agent" || path != "/mcp" && claims.Source != "panel":
 			fail(c, 403, "forbidden", claims.CorrelationID)
 		default:
 			r := &request{claims: claims, jobs: jobs}
