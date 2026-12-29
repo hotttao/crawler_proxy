@@ -57,7 +57,13 @@ func Load(path string) (*configpb.Config, error) {
 	if mode == "local" && host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		return nil, fmt.Errorf("local mode requires a loopback listener")
 	}
+	if mode != "infra" && (cfg.Deployment.Manage || cfg.Deployment.Execute) {
+		return nil, fmt.Errorf("management and execution switches require infra mode")
+	}
 	if mode == "infra" {
+		if cfg.Deployment.Execute && !cfg.Deployment.Manage {
+			return nil, fmt.Errorf("infra execution requires management")
+		}
 		if err := validateInfra(cfg); err != nil {
 			return nil, err
 		}

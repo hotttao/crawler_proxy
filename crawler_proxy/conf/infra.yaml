@@ -5,6 +5,8 @@ server:
   address: ${SERVER_ADDR:-127.0.0.1:8023}
 deployment:
   mode: infra
+  manage: ${CRAWLER_INFRA_MANAGE:-false}
+  execute: ${CRAWLER_INFRA_EXECUTE:-false}
 identity:
   issuer: "${CRAWLER_INFRA_ISSUER}"
   jwks_url: "${CRAWLER_INFRA_JWKS_URL}"

@@ -14,7 +14,13 @@ message Config {
 message AppConfig { string name = 1; }
 message ServerConfig { string address = 1; string public_origin = 2; }
 // Fixed at process startup: local, media_agent or infra.
-message DeploymentConfig { string mode = 1; }
+message DeploymentConfig {
+  string mode = 1;
+  // Explicit opt-in for revoke, cancel and expiration processing.
+  bool manage = 2;
+  // Requires an installed trusted consent verifier and management enabled.
+  bool execute = 3;
+}
 
 message DatabaseConfig {
  bool enabled = 1;

@@ -21,6 +21,8 @@ func setInfraEnv(t *testing.T) map[string]string {
 		t.Setenv(key, value)
 	}
 	t.Setenv("SERVER_ADDR", "")
+	t.Setenv("CRAWLER_INFRA_MANAGE", "")
+	t.Setenv("CRAWLER_INFRA_EXECUTE", "")
 	return required
 }
 
@@ -114,5 +116,22 @@ func TestValidateInfraIdentity(t *testing.T) {
 		if ValidateInfraIdentity(issuer, v) == nil || ValidateInfraIdentity(v, issuer+"/keys") == nil {
 			t.Errorf("accepted %q", v)
 		}
+	}
+}
+
+func TestWriteSwitches(t *testing.T) {
+	setInfraEnv(t)
+	t.Setenv("DEPLOYMENT_MODE", "infra")
+	const file = confDir + "infra.yaml"
+	if cfg, err := Load(file); err != nil || cfg.Deployment.Manage || cfg.Deployment.Execute {
+		t.Fatal("default must be read-only")
+	}
+	t.Setenv("CRAWLER_INFRA_EXECUTE", "true")
+	if _, err := Load(file); err == nil {
+		t.Fatal("cannot execute without revoke and cancel")
+	}
+	t.Setenv("CRAWLER_INFRA_MANAGE", "true")
+	if cfg, err := Load(file); err != nil || !cfg.Deployment.Manage || !cfg.Deployment.Execute {
+		t.Fatal("switches not loaded")
 	}
 }
