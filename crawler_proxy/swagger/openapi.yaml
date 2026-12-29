@@ -318,6 +318,12 @@ components:
                 proof_ref:
                     type: string
                     description: An opaque confirmation reference. Never send a cookie or a site token.
+                request_key:
+                    type: string
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/Submission'
         CatalogData:
             type: object
             properties:
@@ -342,6 +348,8 @@ components:
                 confirm_before:
                     type: string
                 authorization:
+                    $ref: '#/components/schemas/CatalogItem'
+                submission:
                     $ref: '#/components/schemas/CatalogItem'
         CatalogError:
             type: object
@@ -406,6 +414,8 @@ components:
                         type: string
                 stopping:
                     type: string
+                replayed:
+                    type: boolean
             description: |-
                 Each operation returns a single kind of item. A batch lookup wraps
                  an individual job in data or returns an error at the same input index.
@@ -560,10 +570,30 @@ components:
         Submission:
             type: object
             properties:
-                job_id:
+                request_key:
                     type: string
-                status:
+                credential_id:
                     type: string
+                platform:
+                    type: string
+                operation:
+                    type: string
+                params:
+                    $ref: '#/components/schemas/SubmissionParams'
+        SubmissionParams:
+            type: object
+            properties:
+                urls:
+                    type: array
+                    items:
+                        type: string
+                keywords:
+                    type: string
+                max_items:
+                    type: integer
+                    format: int32
+                comments:
+                    type: boolean
         SubmitRequest:
             type: object
             properties:

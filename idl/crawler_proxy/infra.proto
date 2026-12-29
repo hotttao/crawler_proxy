@@ -36,6 +36,23 @@ message CatalogArguments {
   optional string intent_id = 13;
   // An opaque confirmation reference. Never send a cookie or a site token.
   optional string proof_ref = 14;
+  optional string request_key = 15;
+  repeated Submission items = 16;
+}
+
+message Submission {
+  string request_key = 1;
+  string credential_id = 2;
+  string platform = 3;
+  string operation = 4;
+  SubmissionParams params = 5;
+}
+
+message SubmissionParams {
+  repeated string urls = 1;
+  optional string keywords = 2;
+  optional int32 max_items = 3;
+  optional bool comments = 4;
 }
 
 message CatalogError {
@@ -59,6 +76,7 @@ message CatalogData {
   optional string intent_id = 7;
   optional string confirm_before = 8;
   CatalogItem authorization = 9;
+  CatalogItem submission = 10;
 }
 
 // Each operation returns a single kind of item. A batch lookup wraps
@@ -87,4 +105,5 @@ message CatalogItem {
   string browser_id = 21;
   repeated string purposes = 22;
   optional int64 stopping = 23;
+  optional bool replayed = 24;
 }
