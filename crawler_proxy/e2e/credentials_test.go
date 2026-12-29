@@ -136,7 +136,7 @@ func TestCredentialLifecycle(t *testing.T) {
 	handler.Service = service
 	h := server.New()
 	h.Use(middleware.LocalAccess(service, "127.0.0.1:8020"))
-	router.GeneratedRegister(h)
+	router.LegacyRegister(h)
 	request := func(method, path string, body any, status int, headers ...ut.Header) []byte {
 		t.Helper()
 		var data []byte
@@ -219,7 +219,7 @@ func TestCredentialLifecycle(t *testing.T) {
 	// The server uses the same browser source for two verified users.
 	h = server.New()
 	h.Use(middleware.ServerAccess(testIdentity{}, "http://127.0.0.1:8021", true))
-	router.GeneratedRegister(h)
+	router.LegacyRegister(h)
 	userA := ut.Header{Key: "Authorization", Value: "Bearer user-a"}
 	userB := ut.Header{Key: "Authorization", Value: "Bearer user-b"}
 	request("GET", "/v1/me", nil, 401)

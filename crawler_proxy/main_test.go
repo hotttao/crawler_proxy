@@ -9,7 +9,7 @@ import (
 
 func TestGeneratedHealthRoute(t *testing.T) {
 	h := server.New()
-	register(h)
+	registerLegacy(h)
 	result := ut.PerformRequest(h.Engine, "GET", "/health", nil).Result()
 	if result.StatusCode() != 200 || string(result.Body()) != "{\"status\":\"ok\"}" {
 		t.Fatalf("unexpected health: %d %s", result.StatusCode(), result.Body())
@@ -22,7 +22,7 @@ func TestGeneratedHealthRoute(t *testing.T) {
 func TestDisabledStorageIsExplicitlyUnavailable(t *testing.T) {
 	h := server.New()
 	h.Use(middleware.LocalAccess(nil, "127.0.0.1:8020"))
-	register(h)
+	registerLegacy(h)
 	result := ut.PerformRequest(h.Engine, "GET", "/v1/credentials", nil).Result()
 	if result.StatusCode() != 503 {
 		t.Fatalf("credentials without storage: %d", result.StatusCode())

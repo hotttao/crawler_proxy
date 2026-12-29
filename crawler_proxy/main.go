@@ -12,8 +12,10 @@ import (
 	jobhandler "media_harness/crawler_proxy/biz/handler/job"
 	"media_harness/crawler_proxy/biz/middleware"
 	credentialsvc "media_harness/crawler_proxy/biz/service/credential"
+	jobsvc "media_harness/crawler_proxy/biz/service/job"
 	identityclient "media_harness/crawler_proxy/biz/shared/client"
 	"media_harness/crawler_proxy/biz/shared/engine"
+	"media_harness/crawler_proxy/biz/shared/infragrant"
 	"media_harness/crawler_proxy/biz/shared/secret"
 	"media_harness/crawler_proxy/biz/workflow/collect"
 	"media_harness/internal/hertz_infra/config"
@@ -30,6 +32,29 @@ func main() {
 	cfg, err := config.Load(*path)
 	if err != nil {
 		log.Fatal(err)
+	}
+
+	if cfg.GetDeployment().GetMode() == "infra" {
+		// A read-only service never starts the legacy worker, loads cookie
+		// material, migrates the DB, or recovers other instances' running jobs.
+		auth, err := infragrant.New(cfg.GetIdentity().GetIssuer(), cfg.GetIdentity().GetJwksUrl())
+		if err != nil {
+			log.Fatal(err)
+		}
+		db, err := dal.Open(cfg.GetDatabase().GetDsn())
+		if err != nil {
+			log.Fatal("Infra storage unavailable")
+		}
+		conn, err := db.DB()
+		if err != nil {
+			log.Fatal("Infra database connection unavailable")
+		}
+		defer conn.Close()
+		h := serverhertz.New(cfg)
+		registerInfra(h, auth, jobsvc.New(jobrepo.New(db)))
+		log.Printf("%s: mode=infra address=%s", cfg.GetApp().GetName(), cfg.GetServer().GetAddress())
+		h.Spin()
+		return
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -89,7 +114,7 @@ func main() {
 	}
 	healthhandler.DeploymentMode = cfg.GetDeployment().GetMode()
 	healthhandler.IdentityURL = cfg.GetIdentity().GetBaseUrl()
-	register(h)
+	registerLegacy(h)
 	log.Printf("%s: mode=%s address=%s", cfg.GetApp().GetName(), cfg.GetDeployment().GetMode(), cfg.GetServer().GetAddress())
 	h.Spin()
 	stop()
