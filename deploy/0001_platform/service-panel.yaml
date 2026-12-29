@@ -1,7 +1,7 @@
 apiVersion: nap.service/v1
 id: media-crawler
 label: Media Crawler
-description: 查询采集能力及本人获准访问的任务
+description: 用 list_crawl_capabilities 查询当前可用的采集平台、操作和执行器就绪状态。Agent 仅能查询公开能力，不能读取个人任务、结果或发起采集。
 group: Tools
 mcp:
   url: https://crawler.example.com/mcp

@@ -2,7 +2,7 @@
 
 | 服务 | 当前规格 | 状态 | 计划 |
 |---|---|---|---|
-| crawler_proxy | [Infra 接入、账号授权与任务执行](0001_crawler_proxy/0006_infra.md) | 2026-12-29 工作区只读接入已验收，写流程使用合成授权验证 | [分阶段开发与验收](../plan/0001_crawler_proxy/0004_infra.md) |
+| crawler_proxy | [Infra 接入、账号授权与任务执行](0001_crawler_proxy/0006_infra.md) | 2026-12-30 已按新版 ServiceSpec 在 18000 发布只读服务，写流程仅使用合成授权验证 | [分阶段开发与验收](../plan/0001_crawler_proxy/0004_infra.md) |
 
 [领域边界](../ddd/crawler_proxy/BOUNDARY.md) · [计划索引](../plan/README.md)
 

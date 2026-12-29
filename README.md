@@ -30,6 +30,8 @@ make generation-check
 
 ## Infra 工作区服务
 
+在已发布服务的 Infra 平台，由普通工作区所有者进入「工作空间设置 → MCP」，启用「Media Crawler」并保存。Agent 可以回答「现在能采集什么」，个人任务在同名面板查看。「暂未开放采集」表示执行器关闭。见[现有平台验收](docs/plan/0001_crawler_proxy/0004_infra.md#local-release)。
+
 按照[隔离部署说明](deploy/README.md#infra)启动 `conf/infra.yaml`，再按[工作区接入说明](deploy/0001_platform/README.md)构建插件、选择声明和验证回退。Agent 仅能发现公开能力，面板按当前浏览者查询本人任务。服务默认只读。
 
 授权、任务提交和停止流程使用合成证明确认过。当前二进制不含可信站点核验方，无法签发真实授权或启动 Infra 采集。见[实现范围](docs/spec/0001_crawler_proxy/0006_infra.md#delivery)和[验收记录](docs/plan/0001_crawler_proxy/0004_infra.md#acceptance)。

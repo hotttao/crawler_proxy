@@ -1,6 +1,6 @@
 # Media Crawler 接入 Infra 的实现规格
 
-2026-12-29 · [实际交付范围](#delivery) · 隔离平台已验收 · [开发计划](../../plan/0001_crawler_proxy/0004_infra.md) · [领域边界](../../ddd/crawler_proxy/BOUNDARY.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md)
+2026-12-30 · [实际交付范围](#delivery) · [18000 只读发布](../../plan/0001_crawler_proxy/0004_infra.md#local-release) · [开发计划](../../plan/0001_crawler_proxy/0004_infra.md) · [领域边界](../../ddd/crawler_proxy/BOUNDARY.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md)
 
 用户在浏览器 A 确认抖音甲的详情采集权限，提交任务 J。A 后来登录丁，J 只能继续按甲的原授权执行或停止。不得替换为丁、同一人的其他浏览器账号或另一用户的授权。调用者只看到获准的结果和账号摘要。
 
@@ -181,13 +181,15 @@ HTTP 200。当前没有可执行的站点授权，`ready` 固定为 false。
 
 ## 6. 发布与工作区
 
-最小发布声明仅提供工具。管理端未就绪时不附带 saas_url、ui_panel 或 plugin。
+普通工作区的日常发布使用[带面板声明](../../../deploy/0001_platform/service-panel.yaml)。仅工具声明供预检和回退。两份声明均遵循 [ServiceSpec](../../../../../github/media_infra/docs/interface/service_spec.md)，共用同一服务 ID 和说明。说明进入已绑定且获准的 Agent 提示词，不能暗示工具可读取个人任务。禁用绑定、修改目标或收回 Agent 权限后，下次拉取配置应移除说明。
+
+[发布工具](../../../deploy/0001_platform/register.py)将实际来源写入完整声明，带面板时附加已审核的版本和本地脚本 SHA-256。生成的声明、脚本与校验文件可归档。默认只调用 CLI 离线校验。提交同一 ID 会替换整条目录记录，仅工具版会移除面板关联。
 
 ```yaml
 apiVersion: nap.service/v1
 id: media-crawler
 label: Media Crawler
-description: 查询采集能力及本人获准访问的任务
+description: 用 list_crawl_capabilities 查询当前可用的采集平台、操作和执行器就绪状态。Agent 仅能查询公开能力，不能读取个人任务、结果或发起采集。
 group: Tools
 mcp:
   url: https://crawler.example.com/mcp

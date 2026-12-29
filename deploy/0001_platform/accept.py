@@ -8,8 +8,8 @@ import os
 from pathlib import Path
 import runpy
 import secrets
-import shutil
 import subprocess
+import sys
 import tempfile
 from unittest.mock import patch
 import uuid
@@ -60,7 +60,13 @@ def gateway(stack, tmp, setup, sql, ip, rp, origin):
         if not method.startswith("notifications/"):
             payload["id"] = 1
         return send_http(port, f"/workspace/v1/mcp/{target}/mcp", headers, status, payload)
-    return rpc
+
+    def config():
+        result = lib["request"](port, "/workspace/v1/workspaces/w/config", auth=token)
+        assert "mcp_services" not in result
+        return result["platform_prompt"], json.loads(result["mcp_config"])["mcpServers"]
+
+    return rpc, config
 
 
 def crawler(stack, tmp, sql, db, ip, port):
@@ -89,16 +95,18 @@ def check(stack, tmp):
     port, cp, rp = lib["helpers"]["free_ports"](3)
     origin, web = f"http://127.0.0.1:{port}", f"http://127.0.0.1:{cp}"
     policy = Path(tmp, "policy.json")
-    bundle = Path(tmp, "dist/media-crawler.js")
-    bundle.parent.mkdir()
-    shutil.copyfile(HERE / "dist/media-crawler.js", bundle)
-    digest = sha256(bundle.read_bytes()).hexdigest()
+    bundle = (HERE / "dist/media-crawler.js").read_bytes()
+    digest = sha256(bundle).hexdigest()
 
-    def authorize(panel=False, enabled=False):
+    def authorize(panel=False, enabled=False, *, agent=True, mcp_path="/mcp"):
         filename = "policy-panel.json" if panel else "policy.json"
         config = json.loads((HERE / filename).read_text().replace(SAMPLE, origin))
         service, = config["services"]
         assert service["enabled"] is False and service["agent"] == [CAPABILITY]
+        assert service["mcp_url"] == origin + "/mcp"
+        service["mcp_url"] = origin + mcp_path
+        if not agent:
+            service["agent"] = []
         service.update(enabled=enabled, provider_id="example")  # Temporary publication grant fixture.
         policy.write_text(json.dumps(config))
 
@@ -110,21 +118,21 @@ def check(stack, tmp):
     cp, ip, sql, key, reg, admin, db, setup = publication["platform"](
         stack, tmp, SERVICE, origin, control_port=cp, runtime_port=rp)
     crawler(stack, tmp, sql, db, ip, port)
-    rpc = gateway(stack, tmp, setup, sql, ip, rp, origin)
+    rpc, config = gateway(stack, tmp, setup, sql, ip, rp, origin)
     users = {name: lib["jwt"](name, key) for name in ("a", "b", "c")}
 
     def apply(panel=False, *, rejected=False, reference=False, dry=False):
-        filename = "service-panel.yaml" if panel else "service.yaml"
-        spec = Path(tmp, filename)
-        spec.write_text((HERE / filename).read_text().replace(SAMPLE, origin))
-        env = {} if dry else dict(PLATFORM_URL=web, REGISTRATION_TOKEN=secrets.token_hex(32) if rejected else reg)
+        args = [sys.executable, "-IB", str(HERE / "register.py"), "--service-origin", origin]
+        env = dict(INFRA_CLI=tmp + "/infra", TMPDIR=tmp)
+        if panel:
+            args.extend(["--plugin", "--version", "1.0.0"])
+        if not dry:
+            args.append("--apply")
+            env.update(PLATFORM_URL=web, REGISTRATION_TOKEN=secrets.token_hex(32) if rejected else reg)
         if panel and not reference and not dry:
             env.update(PLUGIN_ADMIN_TOKEN=admin)
-        args = [tmp + "/infra", "service", "apply", "-f", str(spec)]
         if reference:
             args.append("--spec-only")
-        if dry:
-            args.append("--dry-run")
         proc = subprocess.run(args, capture_output=True, text=True, timeout=15, env=env)
         assert (proc.returncode != 0) == rejected, "unexpected CLI status"
         receipt = json.loads(proc.stdout)
@@ -151,16 +159,47 @@ def check(stack, tmp):
     apply(dry=True)
     apply(panel=True, dry=True)
     assert apply()["catalog"]["changed"]
+    description = catalog()["description"]
+    assert CAPABILITY in description
+    legacy = "查询采集能力"
+
+    def guidance(expected=None):
+        prompt, servers = config()
+        assert prompt.count(f'"id":"{SERVICE}"') == int(expected is not None)
+        for text in (description, legacy):
+            assert prompt.count(json.dumps(text, ensure_ascii=False)) == int(text == expected), text
+        return servers
+
+    assert lib["request"](ip, "/api/mcp-oauth/discover", 200, "POST", users["a"],
+                          dict(url=origin + "/mcp")) == {"oauth_required": False}
+    print("PASS internal service discovery without OAuth")
+
+    # Simulate an existing catalog entry, then upgrade it through the real CLI.
+    sql(f"UPDATE mcp_catalog SET description='{legacy}' WHERE id='{SERVICE}'")
+    bind()
+    rpc("tools/list", status=403)
+    guidance()
+    authorize(enabled=True)
+    assert SERVICE in guidance(legacy)
+    assert apply()["catalog"]["changed"]
     before = catalog()
     assert before["url"] == origin + "/mcp" and not before.get("ui_panel")
-    bind()
+    assert before["description"] == description
+    assert SERVICE in guidance(description)
+    authorize(enabled=True, mcp_path="/different")
+    guidance()
     rpc("tools/list", status=403)
     authorize(enabled=True)
     for args, status in [({"name": ""}, 404), ({"disabled": True}, 404), ({"tail": "/different"}, 404),
                          ({"name": "wrong-service"}, 404)]:
         bind(**args)
         rpc("tools/list", status=status)
+        servers = guidance()
+        if args.get("disabled"):
+            assert SERVICE not in servers
     bind()
+    assert SERVICE in guidance(description)
+    print("PASS Gateway prompt on catalog upgrade, policy target change and workspace binding changes")
     hello = rpc("initialize", dict(protocolVersion="2025-11-25", capabilities={},
                                    clientInfo=dict(name="e2e", version="1.0")))
     assert hello["result"]["serverInfo"]["name"] == SERVICE
@@ -178,12 +217,22 @@ def check(stack, tmp):
     assert apply(panel=True, reference=True)["catalog"]["changed"]
     assert apply(panel=True)["plugin"]["state"] == "reused"
     row = catalog()
+    assert row["description"] == description
     assert row["ui_panel"] == SERVICE and row["saas_url"] == origin + "/v1"
     plugin, = lib["request"](cp, "/api/plugins", auth=users["a"])
     assert plugin["id"] == SERVICE + "-web" and plugin["owns"]["panels"][0]["id"] == SERVICE
-    assert lib["helpers"]["get_bytes"](cp, plugin["bundleUrl"], token=users["a"])[1] == bundle.read_bytes()
+    assert lib["helpers"]["get_bytes"](cp, plugin["bundleUrl"], token=users["a"])[1] == bundle
     panel("a", 403)
+    guidance()
     authorize(panel=True, enabled=True)
+    guidance(description)
+    authorize(panel=True, enabled=True, agent=False)
+    guidance()
+    rpc("tools/list", status=403)
+    assert panel("a")["id"] == "a"
+    authorize(panel=True, enabled=True)
+    guidance(description)
+    print("PASS Agent permission withdrawal with panel access retained")
     for change in (dict(name=""), dict(disabled=True), dict(name="wrong-service"), dict(tail="/different")):
         bind(**change)
         panel("a", 403)
@@ -208,13 +257,16 @@ def check(stack, tmp):
     sql("UPDATE plugins SET enabled=false WHERE id='media-crawler-web'")
     panel("b", 403)
     assert rpc("tools/list")["result"]["tools"]
+    guidance(description)
     authorize(panel=True)
     rpc("tools/list", status=403)
+    guidance()
     assert apply()["catalog"]["changed"]
     after = catalog()
     for field in ("id", "url", "label", "description", "group", "ui_panel", "saas_url"):
         assert after.get(field) == before.get(field), field
     authorize()
+    guidance()
     assert sql("SELECT count(*) FROM mcp_oauth_tokens", "identity") == "0"
     assert sql("SELECT count(*) FROM jobs", "crawler") == "2"
     assert not Path(tmp, "crawler.key").exists() and not Path(tmp, "jobs").exists()
