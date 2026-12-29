@@ -26,6 +26,7 @@ type Params struct {
 	Comments bool
 }
 type Job struct {
+	RequestKey                                                        string
 	ID, OwnerID, CredentialID, Platform, Operation, Status, ErrorCode string
 	Params                                                            Params
 	CreatedAt                                                         time.Time

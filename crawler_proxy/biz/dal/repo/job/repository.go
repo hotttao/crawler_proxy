@@ -13,11 +13,24 @@ import (
 	d "media_harness/crawler_proxy/biz/domain/job"
 )
 
-type Repository struct{ db *gorm.DB }
+type Repository struct {
+	db     *gorm.DB
+	legacy bool
+}
 
-func New(db *gorm.DB) *Repository { return &Repository{db} }
+func New(db *gorm.DB) *Repository       { return &Repository{db: db} }
+func NewLegacy(db *gorm.DB) *Repository { return &Repository{db: db, legacy: true} }
+
+func (r *Repository) scope(db *gorm.DB) *gorm.DB {
+	if r.legacy {
+		// Keep prepared SELECTs stable on both sides of migration 000006.
+		return db.Omit("RequestKey").Where(legacyJobs)
+	}
+	return db
+}
 
 type row struct {
+	RequestKey                                                        *string
 	ID, OwnerID, CredentialID, Platform, Operation, Status, ErrorCode string
 	Params                                                            string
 	CreatedAt                                                         time.Time
@@ -36,6 +49,9 @@ type resultRow struct {
 func (resultRow) TableName() string { return "job_results" }
 func decode(v row) (d.Job, error) {
 	j := d.Job{ID: v.ID, OwnerID: v.OwnerID, CredentialID: v.CredentialID, Platform: v.Platform, Operation: v.Operation, Status: v.Status, ErrorCode: v.ErrorCode, CreatedAt: v.CreatedAt, FinishedAt: v.FinishedAt, Partial: v.Partial}
+	if v.RequestKey != nil {
+		j.RequestKey = *v.RequestKey
+	}
 	err := json.Unmarshal([]byte(v.Params), &j.Params)
 	return j, err
 }
@@ -44,10 +60,28 @@ func (r *Repository) Create(ctx context.Context, j d.Job) error {
 	if err != nil {
 		return err
 	}
-	return r.db.WithContext(ctx).Create(&row{ID: j.ID, OwnerID: j.OwnerID, CredentialID: j.CredentialID, Platform: j.Platform, Operation: j.Operation, Status: "queued", Params: string(p), CreatedAt: j.CreatedAt}).Error
+	db := dal.FromContext(ctx, r.db)
+	v := row{ID: j.ID, OwnerID: j.OwnerID, CredentialID: j.CredentialID, Platform: j.Platform, Operation: j.Operation, Status: "queued", Params: string(p), CreatedAt: j.CreatedAt}
+	if j.RequestKey == "" {
+		// Legacy deployments can still run against the pre-000006 schema.
+		return db.Omit("RequestKey").Create(&v).Error
+	}
+	if r.legacy {
+		return d.ErrInvalidSubmission
+	}
+	v.RequestKey = &j.RequestKey
+	insert := db.Clauses(clause.OnConflict{
+		Columns:     []clause.Column{{Name: "owner_id"}, {Name: "request_key"}},
+		TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "request_key IS NOT NULL"}}},
+		DoNothing:   true,
+	}).Create(&v)
+	if insert.Error == nil && insert.RowsAffected == 0 {
+		return d.ErrConflict
+	}
+	return insert.Error
 }
 func (r *Repository) Get(ctx context.Context, owner, id string) (d.Job, error) {
-	return get(dal.FromContext(ctx, r.db), owner, id)
+	return get(r.scope(dal.FromContext(ctx, r.db)), owner, id)
 }
 
 func get(db *gorm.DB, owner, id string) (d.Job, error) {
@@ -78,7 +112,7 @@ func (r *Repository) ListByStatus(ctx context.Context, owner, status string, lim
 	var count int64
 	var rows []row
 	err := r.snapshot(ctx, func(tx *gorm.DB) error {
-		q := tx.Model(&row{}).Where("owner_id = ?", owner)
+		q := r.scope(tx).Model(&row{}).Where("owner_id = ?", owner)
 		if status != "" {
 			q = q.Where("status = ?", status)
 		}
@@ -112,7 +146,7 @@ func (r *Repository) ResultsWithJob(ctx context.Context, owner, id string, limit
 	var rows []resultRow
 	err := r.snapshot(ctx, func(tx *gorm.DB) error {
 		var err error
-		job, err = get(tx, owner, id)
+		job, err = get(r.scope(tx), owner, id)
 		if err != nil {
 			return err
 		}
@@ -133,19 +167,46 @@ func (r *Repository) ResultsWithJob(ctx context.Context, owner, id string, limit
 }
 
 func (r *Repository) Cancel(ctx context.Context, owner, id string) (d.Job, error) {
-	err := r.db.WithContext(ctx).Model(&row{}).Where("owner_id=? AND id=? AND status IN ('queued','running')", owner, id).Updates(map[string]any{"status": gorm.Expr("CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancelling' END"), "finished_at": gorm.Expr("CASE WHEN status='queued' THEN CURRENT_TIMESTAMP ELSE NULL END")}).Error
+	err := r.scope(dal.FromContext(ctx, r.db)).Model(&row{}).Where("owner_id=? AND id=? AND status IN ('queued','running')", owner, id).Updates(map[string]any{"status": gorm.Expr("CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancelling' END"), "finished_at": gorm.Expr("CASE WHEN status='queued' THEN CURRENT_TIMESTAMP ELSE NULL END")}).Error
 	if err != nil {
 		return d.Job{}, err
 	}
 	return r.Get(ctx, owner, id)
 }
+
+// The legacy worker must never pick up an Infra job, even on a rollback
+// with migration 000006 retained. The old schema has no request_key column.
+const legacyJobs = "to_jsonb(jobs)->>'request_key' IS NULL"
+
 func (r *Repository) Claim(ctx context.Context) (d.Job, error) {
-	var value row
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("status='queued'").Order("created_at,id").First(&value).Error; err != nil {
+	return r.claim(ctx, legacyJobs)
+}
+
+func (r *Repository) ClaimInfra(ctx context.Context) (d.Job, error) {
+	return r.claim(ctx, "request_key IS NOT NULL")
+}
+
+func (r *Repository) claim(ctx context.Context, scope string) (d.Job, error) {
+	var j d.Job
+	err := dal.FromContext(ctx, r.db).Transaction(func(tx *gorm.DB) error {
+		var value row
+		q := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(scope)
+		if scope == legacyJobs {
+			q = q.Omit("RequestKey")
+		}
+		if err := q.Where("status='queued'").Order("created_at,id").First(&value).Error; err != nil {
 			return err
 		}
-		return tx.Model(&value).Update("status", "running").Error
+		var err error
+		j, err = decode(value)
+		if err != nil {
+			return err
+		}
+		update := tx.Model(&value).Where("status = 'queued'").Update("status", "running")
+		if update.Error == nil && update.RowsAffected != 1 {
+			return d.ErrNotFound
+		}
+		return update.Error
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return d.Job{}, d.ErrNotFound
@@ -153,14 +214,23 @@ func (r *Repository) Claim(ctx context.Context) (d.Job, error) {
 	if err != nil {
 		return d.Job{}, err
 	}
-	value.Status = "running"
-	return decode(value)
+	j.Status = "running"
+	return j, nil
 }
 func (r *Repository) Finish(ctx context.Context, j d.Job, status, code string, results []d.Result) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if status != "succeeded" && status != "failed" && status != "interrupted" {
+		return d.ErrInvalidTransition
+	}
+	return dal.FromContext(ctx, r.db).Transaction(func(tx *gorm.DB) error {
 		var current row
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "id=?", j.ID).Error; err != nil {
+		if err := r.scope(tx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "owner_id=? AND id=?", j.OwnerID, j.ID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return d.ErrNotFound
+			}
 			return err
+		}
+		if current.Status == "queued" {
+			return d.ErrInvalidTransition
 		}
 		if current.Status != "running" && current.Status != "cancelling" {
 			return nil
@@ -178,5 +248,13 @@ func (r *Repository) Finish(ctx context.Context, j d.Job, status, code string, r
 	})
 }
 func (r *Repository) Recover(ctx context.Context) error {
-	return r.db.WithContext(ctx).Model(&row{}).Where("status IN ('running','cancelling')").Updates(map[string]any{"status": "interrupted", "error_code": "service_restarted", "finished_at": time.Now().UTC()}).Error
+	return r.recover(ctx, legacyJobs)
+}
+
+func (r *Repository) RecoverInfra(ctx context.Context) error {
+	return r.recover(ctx, "request_key IS NOT NULL")
+}
+
+func (r *Repository) recover(ctx context.Context, scope string) error {
+	return dal.FromContext(ctx, r.db).Model(&row{}).Where(scope).Where("status IN ('running','cancelling')").Updates(map[string]any{"status": "interrupted", "error_code": "service_restarted", "finished_at": time.Now().UTC()}).Error
 }
