@@ -10,7 +10,6 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 
-	jobsvc "media_harness/crawler_proxy/biz/service/job"
 	"media_harness/crawler_proxy/biz/shared/infragrant"
 	credential "media_harness/internal/hertz_gen/model/crawler_proxy/credential"
 	pb "media_harness/internal/hertz_gen/model/crawler_proxy/infra"
@@ -22,8 +21,8 @@ type Authenticator interface {
 
 type panelKey struct{}
 type request struct {
-	claims    *infragrant.Claims
-	jobs      *jobsvc.Service
+	claims *infragrant.Claims
+	Services
 	operation string
 }
 
@@ -42,7 +41,7 @@ func Health(_ context.Context, c *app.RequestContext) {
 // Access binds the verified route grant and application services to this request.
 // All other routes are absent in Infra mode. Don't use a normalized alias or
 // a caller-supplied workspace header to establish authorization.
-func Access(auth Authenticator, jobs *jobsvc.Service) app.HandlerFunc {
+func Access(auth Authenticator, services Services) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		path := string(c.Path())
 		if path != "/v1/me" && path != "/v1/catalog" && path != "/mcp" {
@@ -66,7 +65,7 @@ func Access(auth Authenticator, jobs *jobsvc.Service) app.HandlerFunc {
 		case claims.WorkspaceID == "" || path == "/mcp" && claims.Source != "agent" || path != "/mcp" && claims.Source != "panel":
 			fail(c, 403, "forbidden", claims.CorrelationID)
 		default:
-			r := &request{claims: claims, jobs: jobs}
+			r := &request{claims: claims, Services: services}
 			c.Next(context.WithValue(ctx, panelKey{}, r))
 			log.Printf("correlation_id=%q policy_revision=%q operation=%q status=%d", claims.CorrelationID, claims.PolicyRevision, r.operation, c.Response.StatusCode())
 		}
@@ -86,7 +85,7 @@ func Identity(ctx context.Context, c *app.RequestContext) {
 	r.operation = "session.read"
 	ops := []string{"session.read"}
 	for _, op := range r.claims.Operations {
-		if supported(op) {
+		if r.supports(op) && (op != submitJobs || r.Tasks.Ready()) {
 			ops = append(ops, op)
 		}
 	}

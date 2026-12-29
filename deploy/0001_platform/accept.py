@@ -78,7 +78,8 @@ def crawler(stack, tmp, sql, db, ip, port):
                 VALUES ('{job}','{owner}',gen_random_uuid(),'dy','detail','{{}}','succeeded',now());
                 INSERT INTO job_results VALUES ('{job}',0,'video','{{"title":"sample-{owner}"}}');""", "crawler")
     lib["start"](stack, [binary, "-config", str(ROOT / "crawler_proxy/conf/infra.yaml")], port,
-                 DEPLOYMENT_MODE="infra", DATABASE_URL=db.replace("/control_plane?", "/crawler?"),
+                 DEPLOYMENT_MODE="infra", CRAWLER_INFRA_MANAGE="false", CRAWLER_INFRA_EXECUTE="false",
+                 DATABASE_URL=db.replace("/control_plane?", "/crawler?"),
                  COOKIE_KEY_FILE=tmp + "/crawler.key", CRAWLER_DATA=tmp + "/jobs",
                  CRAWLER_INFRA_ISSUER="https://infra.example.com",
                  CRAWLER_INFRA_JWKS_URL=f"http://127.0.0.1:{ip}/.well-known/jwks.json")

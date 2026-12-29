@@ -17,6 +17,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/common/ut"
 	"github.com/golang-jwt/jwt/v5"
 
+	panel "media_harness/crawler_proxy/biz/handler/infra"
 	jobsvc "media_harness/crawler_proxy/biz/service/job"
 	"media_harness/crawler_proxy/biz/shared/infragrant"
 )
@@ -27,6 +28,11 @@ type panelFixture struct {
 }
 
 func newPanel(t *testing.T, jobs *jobsvc.Service) panelFixture {
+	t.Helper()
+	return newServices(t, panel.Services{Jobs: jobs})
+}
+
+func newServices(t *testing.T, services panel.Services) panelFixture {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -45,7 +51,7 @@ func newPanel(t *testing.T, jobs *jobsvc.Service) panelFixture {
 		t.Fatal(err)
 	}
 	h := server.New()
-	registerInfra(h, auth, jobs)
+	registerInfra(h, auth, services)
 	return panelFixture{h, key}
 }
 

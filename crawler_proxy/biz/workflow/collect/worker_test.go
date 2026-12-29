@@ -124,3 +124,22 @@ func TestBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestClientDisconnectDoesNotCancelAcceptedJob(t *testing.T) {
+	f := &fixture{}
+	w := New(f, f, f, f)
+	request := d.Job{OwnerID: "a", RequestKey: "disconnect", CredentialID: "00000000-0000-4000-8000-000000000001", Platform: "dy", Operation: "detail", Params: d.Params{URLs: []string{"7704183921949315514"}}}
+	client, disconnect := context.WithCancel(t.Context())
+	j, _, err := w.Submit(client, request)
+	disconnect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.RunOne(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := w.Receipt(t.Context(), "a", request.RequestKey)
+	if err != nil || receipt.ID != j.ID || receipt.Status != "succeeded" || f.runs != 1 {
+		t.Fatal("lost accepted job after disconnect")
+	}
+}

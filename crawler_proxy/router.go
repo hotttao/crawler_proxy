@@ -6,7 +6,6 @@ import (
 	panel "media_harness/crawler_proxy/biz/handler/infra"
 	"media_harness/crawler_proxy/biz/router"
 	infrarouter "media_harness/crawler_proxy/biz/router/infra"
-	jobsvc "media_harness/crawler_proxy/biz/service/job"
 )
 
 // The generated entry point targets all deployment modes. Production selects
@@ -17,8 +16,8 @@ func registerLegacy(h *server.Hertz) {
 	router.LegacyRegister(h)
 }
 
-func registerInfra(h *server.Hertz, auth panel.Authenticator, jobs *jobsvc.Service) {
-	h.Use(panel.Access(auth, jobs))
+func registerInfra(h *server.Hertz, auth panel.Authenticator, services panel.Services) {
+	h.Use(panel.Access(auth, services))
 	h.GET("/health", panel.Health)
 	h.GET("/v1/me", panel.Identity)
 	h.POST("/mcp", panel.MCP)

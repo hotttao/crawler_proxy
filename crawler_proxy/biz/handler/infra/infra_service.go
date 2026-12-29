@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -25,15 +26,6 @@ const (
 	listResults  = "list_crawl_results"
 )
 
-func supported(op string) bool {
-	switch op {
-	case capabilities, listJobs, getJobs, listResults:
-		return true
-	default:
-		return false
-	}
-}
-
 // Catalog serves a single panel command.
 // @router /v1/catalog [POST]
 func Catalog(ctx context.Context, c *app.RequestContext) {
@@ -47,59 +39,66 @@ func Catalog(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	req, decoded := decode(body)
+	op, raw, decoded := envelope(body)
 	if !decoded {
 		fail(c, 422, "invalid_request", id)
 		return
 	}
-	if !supported(req.Operation) || !slices.Contains(r.claims.Operations, req.Operation) {
+	if !r.supports(op) || !slices.Contains(r.claims.Operations, op) {
 		fail(c, 403, "forbidden", id)
 		return
 	}
-	r.operation = req.Operation
-	a := req.Arguments
-	if !valid(req.Operation, a) {
+	r.operation = op
+	a, ok := arguments(op, raw)
+	if !ok || !valid(op, a) {
 		fail(c, 422, "invalid_request", id)
 		return
 	}
-	data, err := r.read(ctx, req.Operation, a)
-	switch {
-	case errors.Is(err, d.ErrNotFound):
-		fail(c, 404, "not_found", id)
-	case err != nil:
-		fail(c, 503, "storage_unavailable", id)
+	var data *pb.CatalogData
+	var err error
+	status := 200
+	switch op {
+	case capabilities, listJobs, getJobs, listResults:
+		data, err = r.read(ctx, op, a)
+	case getSubmission, submitJobs, cancelJobs:
+		data, status, err = r.mutations(ctx, op, a)
 	default:
-		writePage(c, id, data, a.GetOffset(), req.Operation == listResults)
+		data, err = r.authorization(ctx, op, a)
 	}
+	if err != nil {
+		status, code := classify(err)
+		fail(c, status, code, id)
+		return
+	}
+	writePage(c, id, data, a.GetOffset(), op == listResults, status)
 }
 
 func valid(op string, a *pb.CatalogArguments) bool {
-	paged := a.Limit != nil || a.Offset != nil
 	if a.Limit != nil && (*a.Limit < 1 || *a.Limit > maxItems) || a.GetOffset() < 0 {
 		return false
 	}
-	if op != listJobs && a.Status != nil || op != getJobs && a.JobIds != nil || op != listResults && a.JobId != nil {
-		return false
-	}
 	switch op {
-	case capabilities:
-		return !paged
 	case listJobs:
 		return a.Status == nil || d.ValidStatus(*a.Status)
-	case getJobs:
-		if paged || len(a.JobIds) < 1 || len(a.JobIds) > maxItems {
+	case getJobs, cancelJobs:
+		if len(a.JobIds) == 0 || len(a.JobIds) > maxItems {
 			return false
 		}
+		seen := map[string]bool{}
 		for _, id := range a.JobIds {
 			if !validID(id) {
 				return false
 			}
+			canonical := strings.ToLower(id)
+			if op == cancelJobs && seen[canonical] {
+				return false
+			}
+			seen[canonical] = true
 		}
-		return true
 	case listResults:
 		return validID(a.GetJobId())
 	}
-	return false
+	return true
 }
 
 func validID(id string) bool { return len(id) == 36 && uuid.Validate(id) == nil }
@@ -108,11 +107,13 @@ func (r request) read(ctx context.Context, op string, a *pb.CatalogArguments) (*
 	owner := r.claims.Subject
 	data := &pb.CatalogData{Items: []*pb.CatalogItem{}}
 	if op == capabilities {
-		// P1 has no execution loop or approved site grants.
-		data.Ready = new(bool)
+		data.Ready = new(r.Execution && r.Tasks != nil && r.Tasks.Ready())
+		if *data.Ready {
+			data.Items = append(data.Items, &pb.CatalogItem{Platform: "dy", Operation: "detail", Comments: new(bool), MaxItems: new(int32(100))})
+		}
 		return data, nil
 	}
-	if r.jobs == nil {
+	if r.Jobs == nil {
 		return nil, errors.New("no storage")
 	}
 	limit, offset := int(a.GetLimit()), int(a.GetOffset())
@@ -121,7 +122,7 @@ func (r request) read(ctx context.Context, op string, a *pb.CatalogArguments) (*
 	}
 	switch op {
 	case listJobs:
-		rows, n, err := r.jobs.List(ctx, owner, a.GetStatus(), limit, offset)
+		rows, n, err := r.Jobs.List(ctx, owner, a.GetStatus(), limit, offset)
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +132,7 @@ func (r request) read(ctx context.Context, op string, a *pb.CatalogArguments) (*
 		}
 	case getJobs:
 		for i, id := range a.JobIds {
-			row, err := r.jobs.Get(ctx, owner, id)
+			row, err := r.Jobs.Get(ctx, owner, id)
 			item := &pb.CatalogItem{Index: new(int32(i))}
 			switch {
 			case errors.Is(err, d.ErrNotFound):
@@ -144,7 +145,7 @@ func (r request) read(ctx context.Context, op string, a *pb.CatalogArguments) (*
 			data.Items = append(data.Items, item)
 		}
 	case listResults:
-		job, rows, n, err := r.jobs.Results(ctx, owner, a.GetJobId(), limit, offset)
+		job, rows, n, err := r.Jobs.Results(ctx, owner, a.GetJobId(), limit, offset)
 		if err != nil {
 			return nil, err
 		}
@@ -166,7 +167,7 @@ func summary(j d.Job) *pb.CatalogItem {
 	return item
 }
 
-func writePage(c *app.RequestContext, id string, data *pb.CatalogData, offset int32, shrink bool) {
+func writePage(c *app.RequestContext, id string, data *pb.CatalogData, offset int32, shrink bool, status int) {
 	for {
 		if next := int64(offset) + int64(len(data.Items)); next < int64(data.GetTotal()) && len(data.Items) > 0 {
 			data.NextOffset = new(int32(next))
@@ -177,7 +178,7 @@ func writePage(c *app.RequestContext, id string, data *pb.CatalogData, offset in
 			return
 		}
 		if len(body) <= maxBytes {
-			c.Data(200, "application/json", body)
+			c.Data(status, "application/json", body)
 			return
 		}
 		if !shrink || len(data.Items) <= 1 {

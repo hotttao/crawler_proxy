@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"media_harness/crawler_proxy/biz/dal"
 	jobrepo "media_harness/crawler_proxy/biz/dal/repo/job"
@@ -18,8 +19,8 @@ import (
 	pb "media_harness/internal/hertz_gen/model/crawler_proxy/infra"
 )
 
-// Use a disposable schema and signed panel credentials for the complete read path.
-func TestInfraPostgres(t *testing.T) {
+func panelDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
 	raw := os.Getenv("CRAWLER_TEST_DATABASE_URL")
 	if raw == "" {
 		t.Skip("CRAWLER_TEST_DATABASE_URL is required")
@@ -32,12 +33,12 @@ func TestInfraPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	t.Cleanup(func() { conn.Close() })
 	schema := "panel_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if err := base.Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		t.Fatal(err)
 	}
-	defer base.Exec("DROP SCHEMA " + schema + " CASCADE")
+	t.Cleanup(func() { base.Exec("DROP SCHEMA " + schema + " CASCADE") })
 	u, err := url.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +57,13 @@ func TestInfraPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer dbConn.Close()
+	t.Cleanup(func() { dbConn.Close() })
+	return db
+}
+
+// Use a disposable schema and signed panel credentials for the complete read path.
+func TestInfraPostgres(t *testing.T) {
+	db := panelDatabase(t)
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		if err := db.Exec(sql, args...).Error; err != nil {

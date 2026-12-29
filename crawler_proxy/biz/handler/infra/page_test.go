@@ -18,7 +18,7 @@ func TestPageSizeAndResume(t *testing.T) {
 			page.Items = page.Items[:1]
 			item.Fields["title"] = strings.Repeat("x", maxBytes)
 		}
-		writePage(c, "fixture", page, 3, true)
+		writePage(c, "fixture", page, 3, true, 200)
 		var reply pb.CatalogResponse
 		if c.Response.StatusCode() != tc.status || len(c.Response.Body()) > maxBytes || json.Unmarshal(c.Response.Body(), &reply) != nil {
 			t.Fatalf("bad response: status=%d length=%d", c.Response.StatusCode(), len(c.Response.Body()))

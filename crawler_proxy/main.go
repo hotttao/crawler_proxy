@@ -12,10 +12,7 @@ import (
 	jobhandler "media_harness/crawler_proxy/biz/handler/job"
 	"media_harness/crawler_proxy/biz/middleware"
 	credentialsvc "media_harness/crawler_proxy/biz/service/credential"
-	jobsvc "media_harness/crawler_proxy/biz/service/job"
 	identityclient "media_harness/crawler_proxy/biz/shared/client"
-	"media_harness/crawler_proxy/biz/shared/engine"
-	"media_harness/crawler_proxy/biz/shared/infragrant"
 	"media_harness/crawler_proxy/biz/shared/secret"
 	"media_harness/crawler_proxy/biz/workflow/collect"
 	"media_harness/internal/hertz_infra/config"
@@ -35,25 +32,10 @@ func main() {
 	}
 
 	if cfg.GetDeployment().GetMode() == "infra" {
-		// A read-only service never starts the legacy worker, loads cookie
-		// material, migrates the DB, or recovers other instances' running jobs.
-		auth, err := infragrant.New(cfg.GetIdentity().GetIssuer(), cfg.GetIdentity().GetJwksUrl())
-		if err != nil {
+		// No trusted site consent provider has been approved for this build.
+		if err := serveInfra(cfg, nil); err != nil {
 			log.Fatal(err)
 		}
-		db, err := dal.Open(cfg.GetDatabase().GetDsn())
-		if err != nil {
-			log.Fatal("Infra storage unavailable")
-		}
-		conn, err := db.DB()
-		if err != nil {
-			log.Fatal("Infra database connection unavailable")
-		}
-		defer conn.Close()
-		h := serverhertz.New(cfg)
-		registerInfra(h, auth, jobsvc.New(jobrepo.New(db)))
-		log.Printf("%s: mode=infra address=%s", cfg.GetApp().GetName(), cfg.GetServer().GetAddress())
-		h.Spin()
 		return
 	}
 
@@ -88,19 +70,11 @@ func main() {
 		tx := dal.TxRunner{DB: db}
 		credentials = credentialsvc.New(repo, tx, cipher)
 		credentialhandler.Service = credentials
-		tasks := jobrepo.New(db)
+		tasks := jobrepo.NewLegacy(db)
 		if err := tasks.Recover(ctx); err != nil {
 			log.Fatal(err)
 		}
-		engineConfig := cfg.GetEngine()
-		absolute := func(path string) string {
-			value, err := filepath.Abs(path)
-			if err != nil {
-				log.Fatal(err)
-			}
-			return value
-		}
-		runner := &engine.Process{Python: absolute(engineConfig.GetPython()), Source: absolute(engineConfig.GetSourceDir()), Data: absolute(engineConfig.GetDataDir()), Script: absolute("script/worker.py"), SignHost: engineConfig.GetSignHost(), SignPort: engineConfig.GetSignPort()}
+		runner := process(cfg)
 		workflow := &collect.Workflow{Repo: tasks, Credentials: credentials, Engine: runner}
 		jobhandler.Workflow = workflow
 		workerDone = make(chan struct{})
