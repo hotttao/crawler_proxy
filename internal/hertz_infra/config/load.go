@@ -42,8 +42,12 @@ func Load(path string) (*configpb.Config, error) {
 		return nil, fmt.Errorf("app.name is required")
 	}
 	mode := cfg.GetDeployment().GetMode()
-	if mode != "local" && mode != "media_agent" {
+	if mode != "local" && mode != "media_agent" && mode != "infra" {
 		return nil, fmt.Errorf("unknown deployment.mode %q", mode)
+	}
+	// A legacy deployment file must never supply defaults for Infra, or vice versa.
+	if override := os.Getenv("DEPLOYMENT_MODE"); override != "" && override != mode && (override == "infra" || mode == "infra") {
+		return nil, fmt.Errorf("DEPLOYMENT_MODE conflicts with deployment.mode")
 	}
 	host, port, err := net.SplitHostPort(cfg.GetServer().GetAddress())
 	if err != nil || port == "" {
@@ -52,6 +56,15 @@ func Load(path string) (*configpb.Config, error) {
 	ip := net.ParseIP(host)
 	if mode == "local" && host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		return nil, fmt.Errorf("local mode requires a loopback listener")
+	}
+	if mode == "infra" {
+		if err := validateInfra(cfg); err != nil {
+			return nil, err
+		}
+		return cfg, nil
+	}
+	if cfg.GetIdentity().GetIssuer() != "" || cfg.GetIdentity().GetJwksUrl() != "" {
+		return nil, fmt.Errorf("identity.issuer and identity.jwks_url require infra mode")
 	}
 	if cfg.GetDatabase().GetEnabled() {
 		if cfg.GetDatabase().GetDsn() == "" {

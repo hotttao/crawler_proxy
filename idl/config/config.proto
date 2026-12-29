@@ -13,7 +13,7 @@ message Config {
 }
 message AppConfig { string name = 1; }
 message ServerConfig { string address = 1; string public_origin = 2; }
-// Fixed at process startup; media_agent requires identity integration.
+// Fixed at process startup: local, media_agent or infra.
 message DeploymentConfig { string mode = 1; }
 
 message DatabaseConfig {
@@ -23,6 +23,13 @@ message DatabaseConfig {
 }
 message CredentialConfig { string key_file = 1; }
 
-message IdentityConfig { string base_url = 1; string dial_address = 2; }
+message IdentityConfig {
+  // media_agent
+  string base_url = 1;
+  string dial_address = 2;
+  // infra
+  string issuer = 3;
+  string jwks_url = 4;
+}
 
 message EngineConfig { string python = 1; string source_dir = 2; string data_dir = 3; string sign_host = 4; string sign_port = 5; }

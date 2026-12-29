@@ -1,0 +1,22 @@
+# Run with -config conf/infra.yaml. Use a dedicated database, key and task directory.
+app:
+  name: crawler-proxy-infra
+server:
+  address: ${SERVER_ADDR:-127.0.0.1:8023}
+deployment:
+  mode: infra
+identity:
+  issuer: "${CRAWLER_INFRA_ISSUER}"
+  jwks_url: "${CRAWLER_INFRA_JWKS_URL}"
+database:
+  enabled: true
+  dsn: "${DATABASE_URL}"
+  migrate_on_start: false
+credential:
+  key_file: "${COOKIE_KEY_FILE}"
+engine:
+  python: ${CRAWLER_PYTHON:-../data/engine-venv/bin/python}
+  source_dir: ${CRAWLER_SOURCE:-../../media_crawler/MediaCrawlerPro-Python}
+  data_dir: "${CRAWLER_DATA}"
+  sign_host: ${SIGN_SRV_HOST:-127.0.0.1}
+  sign_port: "${SIGN_SRV_PORT:-8989}"
