@@ -2,12 +2,15 @@ package job
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"media_harness/crawler_proxy/biz/dal"
 	d "media_harness/crawler_proxy/biz/domain/job"
-	"time"
 )
 
 type Repository struct{ db *gorm.DB }
@@ -32,7 +35,7 @@ type resultRow struct {
 
 func (resultRow) TableName() string { return "job_results" }
 func decode(v row) (d.Job, error) {
-	j := d.Job{ID: v.ID, OwnerID: v.OwnerID, CredentialID: v.CredentialID, Platform: v.Platform, Operation: v.Operation, Status: v.Status, ErrorCode: v.ErrorCode, CreatedAt: v.CreatedAt, Partial: v.Partial}
+	j := d.Job{ID: v.ID, OwnerID: v.OwnerID, CredentialID: v.CredentialID, Platform: v.Platform, Operation: v.Operation, Status: v.Status, ErrorCode: v.ErrorCode, CreatedAt: v.CreatedAt, FinishedAt: v.FinishedAt, Partial: v.Partial}
 	err := json.Unmarshal([]byte(v.Params), &j.Params)
 	return j, err
 }
@@ -44,8 +47,12 @@ func (r *Repository) Create(ctx context.Context, j d.Job) error {
 	return r.db.WithContext(ctx).Create(&row{ID: j.ID, OwnerID: j.OwnerID, CredentialID: j.CredentialID, Platform: j.Platform, Operation: j.Operation, Status: "queued", Params: string(p), CreatedAt: j.CreatedAt}).Error
 }
 func (r *Repository) Get(ctx context.Context, owner, id string) (d.Job, error) {
+	return get(dal.FromContext(ctx, r.db), owner, id)
+}
+
+func get(db *gorm.DB, owner, id string) (d.Job, error) {
 	var v row
-	err := r.db.WithContext(ctx).Where("owner_id=? AND id=?", owner, id).First(&v).Error
+	err := db.Where("owner_id = ? AND id = ?", owner, id).First(&v).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return d.Job{}, d.ErrNotFound
 	}
@@ -54,14 +61,33 @@ func (r *Repository) Get(ctx context.Context, owner, id string) (d.Job, error) {
 	}
 	return decode(v)
 }
+
+// Keep the owner check, status, count and page in one snapshot even if the
+// worker commits a terminal state and its results during a read.
+func (r *Repository) snapshot(ctx context.Context, read func(*gorm.DB) error) error {
+	return dal.FromContext(ctx, r.db).Transaction(read, &sql.TxOptions{
+		Isolation: sql.LevelRepeatableRead, ReadOnly: true,
+	})
+}
+
 func (r *Repository) List(ctx context.Context, owner string, limit, offset int) ([]d.Job, int, error) {
+	return r.ListByStatus(ctx, owner, "", limit, offset)
+}
+
+func (r *Repository) ListByStatus(ctx context.Context, owner, status string, limit, offset int) ([]d.Job, int, error) {
 	var count int64
 	var rows []row
-	q := r.db.WithContext(ctx).Model(&row{}).Where("owner_id=?", owner)
-	if err := q.Count(&count).Error; err != nil {
-		return nil, 0, err
-	}
-	if err := q.Order("created_at DESC,id").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+	err := r.snapshot(ctx, func(tx *gorm.DB) error {
+		q := tx.Model(&row{}).Where("owner_id = ?", owner)
+		if status != "" {
+			q = q.Where("status = ?", status)
+		}
+		if err := q.Count(&count).Error; err != nil {
+			return err
+		}
+		return q.Order("created_at DESC, id").Limit(limit).Offset(offset).Find(&rows).Error
+	})
+	if err != nil {
 		return nil, 0, err
 	}
 	items := make([]d.Job, 0, len(rows))
@@ -74,25 +100,38 @@ func (r *Repository) List(ctx context.Context, owner string, limit, offset int) 
 	}
 	return items, int(count), nil
 }
+
 func (r *Repository) Results(ctx context.Context, owner, id string, limit, offset int) ([]d.Result, int, error) {
-	if _, err := r.Get(ctx, owner, id); err != nil {
-		return nil, 0, err
-	}
+	_, items, total, err := r.ResultsWithJob(ctx, owner, id, limit, offset)
+	return items, total, err
+}
+
+func (r *Repository) ResultsWithJob(ctx context.Context, owner, id string, limit, offset int) (d.Job, []d.Result, int, error) {
+	var job d.Job
 	var count int64
 	var rows []resultRow
-	q := r.db.WithContext(ctx).Model(&resultRow{}).Where("job_id=?", id)
-	if err := q.Count(&count).Error; err != nil {
-		return nil, 0, err
-	}
-	if err := q.Order("item_index").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
-		return nil, 0, err
+	err := r.snapshot(ctx, func(tx *gorm.DB) error {
+		var err error
+		job, err = get(tx, owner, id)
+		if err != nil {
+			return err
+		}
+		q := tx.Model(&resultRow{}).Where("job_id = ?", job.ID)
+		if err := q.Count(&count).Error; err != nil {
+			return err
+		}
+		return q.Order("item_index").Limit(limit).Offset(offset).Find(&rows).Error
+	})
+	if err != nil {
+		return d.Job{}, nil, 0, err
 	}
 	items := make([]d.Result, 0, len(rows))
 	for _, v := range rows {
-		items = append(items, d.Result{Kind: v.Kind, Payload: v.Payload})
+		items = append(items, d.Result{ItemIndex: v.ItemIndex, Kind: v.Kind, Payload: v.Payload})
 	}
-	return items, int(count), nil
+	return job, items, int(count), nil
 }
+
 func (r *Repository) Cancel(ctx context.Context, owner, id string) (d.Job, error) {
 	err := r.db.WithContext(ctx).Model(&row{}).Where("owner_id=? AND id=? AND status IN ('queued','running')", owner, id).Updates(map[string]any{"status": gorm.Expr("CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancelling' END"), "finished_at": gorm.Expr("CASE WHEN status='queued' THEN CURRENT_TIMESTAMP ELSE NULL END")}).Error
 	if err != nil {
