@@ -2,7 +2,7 @@
 name: credential
 description: 管理个人站点授权、凭据引用及使用资格
 dependencies: []
-related_workflow: [authorize, collect, site-authorization]
+related_workflow: [authorize, collect, site-authorization, infra-access]
 ---
 
 ## 一句话职责
@@ -29,6 +29,17 @@ related_workflow: [authorize, collect, site-authorization]
 | 失效 | 到期或可信失效信号 | [授权流程](../../../../../crawler_proxy/biz/workflow/authorize/authorize.go)的 `Invalidate` 与到期检查 |
 | 执行核验 | 仅向获准的执行任务释放指定材料 | [Authorizations](../../../../../crawler_proxy/biz/service/credential/authorization.go) 的准入与执行核验 |
 | 本浏览器的站点授权状态 | 仅返回签名主体及来源下的指定站点摘要 | [Catalog](../../../../../idl/crawler_proxy/infra.proto) 的 `list_crawl_site_statuses` 和 `get_crawl_site_receipt` |
+
+### 在 ServiceSpec v2 中可以查询什么
+
+[三种调用来源](../../workflow/0005-infra-access/infra-access.md)共用服务，个人站点授权只在 `bridge` 的 `POST /v1/catalog` 下开放下列查询。当前声明不含账号列表、授权写入、撤销或执行凭据读取。即使应用或 Agent 与当前访问者同名，也不能走此查询。
+
+| 操作 | 可信范围和请求条件 | 读模型与失败含义 |
+|---|---|---|
+| `list_crawl_site_statuses` | 签名中的本人、浏览器，提交 1 至 7 个不重复的支持站点 | 同一读快照返回各站点的状态和确认进度。未找到、未知、当前不可用分别处理。登录未检测不代表已退出 |
+| `get_crawl_site_receipt` | 同一主体与浏览器、单个站点，以及 `intent_id` 或 `credential_id` 二选一 | 查询指定回执及该站点当前状态。越界引用与不存在一致，不以最近一次成功代替。历史确认时间缺失时不得补造 |
+
+[站点读取](../../../../../crawler_proxy/biz/service/credential/site.go)按 `Owner + BrowserSource + 站点` 确定范围。签名绑定版本用于识别本次连接，工作区只约束本次请求。换工作区重新准入，换用户或浏览器不能继承原查询。服务停用、撤回 Bridge 许可、断开桌面配对都不会把业务授权改写为已撤销。只读事务不加载账号原文或站点密文，也不触发重新授权。
 
 ## 聚合与不变量
 
