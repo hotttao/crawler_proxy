@@ -9,6 +9,19 @@
 | [credential](domain/0001-credential/credential.md) | 站点授权 AccountAuthorization、凭据 Credential、站点账号 SiteAccount 和来源 BrowserSource。决定授权范围、失效、撤销与重新授权。授权回执归该领域，站点授权状态为只读视图 | [逐站授权与停止使用](workflow/0004-authorize/authorize.md) |
 | [crawl_job](domain/0002-crawl_job/crawl_job.md) | 采集任务 CrawlJob、结果项 JobResult、商品观察 ProductObservation。决定目标、执行状态与结果完整性 | [采集执行](workflow/0001-collect/collect.md) |
 
+## ServiceSpec 接入的责任边界
+
+[在线接入](workflow/0005-infra-access/infra-access.md)协调外部平台与本服务。`media-crawler` 是公共服务 ID，`media-crawler-web` 是面板插件。提供者 `crawler-provider` 负责发布声明和可信制品。服务进程只验签和执行业务，不持有发布凭证。部署工具可归档输入和回执，不能自行判定平台已切换。
+
+| 决定 | 归属 | 本服务依赖的结果 |
+|---|---|---|
+| 谁可以发布、谁可以调用 | Infra Identity 的 ServiceRegistration、ServiceAccessPolicy、ServiceIdentity | 针对本次请求的已签名主体和允许操作 |
+| 版本和脚本是否生效，工作区是否选用 | Infra Control Plane 的 ServiceRevision、Plugin、McpCatalogEntry 和 AgentConfig | 目标端点、工作区准入与制品分发。独占插件随服务声明交付 |
+| 实际业务请求可以做什么 | 本服务的验签适配器、操作分派及两个业务领域 | 先核验来源与精确操作，再按本人和资源范围查询。只读和执行能力独立 |
+| 哪个账号获准、哪些任务和结果属于本人 | credential、crawl_job | 核实站点授权与任务事实。平台不能替用户确认站点授权或重派任务 |
+
+发布与运行是同一服务的不同流程。本地仅保留两个业务领域，不创建服务注册、平台用户、权限镜像或插件安装表。工作区解除绑定不会删除用户的凭据、历史回执或任务。扩展和面板都不得跨过 Infra 直连服务。
+
 ## 哪一方可以确认完成
 
 - **授权**由服务持久化后生效。浏览器已登录、扩展已启用和服务已收到请求，均不足以显示授权成功。撤销提交即禁止新的凭据释放，已发出的外站请求不能撤回。
@@ -24,4 +37,4 @@
 
 现有 [HTTP IDL](../../../idl/crawler_proxy/) 与 [迁移](../../../crawler_proxy/migrations/) 是已实现基线。Infra 入口、授权和任务已实现，开放范围与外部依赖见[交付边界](../../spec/0001_crawler_proxy/0006_infra.md#delivery)。旧环境按原协议运行，各自隔离数据和密钥。新模式不开放旧版自动上传入口，不按历史 Owner 字符串直接认领数据。
 
-授权交付协议、站点可验证身份的取得方式、离线授权期限和结果保留期仍待评审。身份适配只依赖可信主体和操作权限，不在此定义 Infra 令牌格式。缺少必要证明时不启用对应能力。
+v2 只读目标包括公开能力、面板的本人任务查询及扩展的两项站点查询。扩展查询需先满足独立的部署条件。授权交付协议、站点可验证身份的取得方式、离线授权期限和结果保留期仍待评审。身份适配只依赖可信主体和操作权限，不在此定义 Infra 令牌格式。缺少必要证明时不启用对应能力。
