@@ -13,6 +13,7 @@ import sys
 import tempfile
 from unittest.mock import patch
 import uuid
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -37,13 +38,13 @@ def send_http(port, path, headers, status, body=None):
         conn.close()
 
 
-def gateway(stack, tmp, setup, sql, ip, rp, origin):
+def gateway(stack, tmp, setup, sql, ip, rp, origin, *, legacy_network=True):
     for app in ("environment", "agent_gateway"):
         lib["run"]("go", "build", "-o", tmp + "/" + app, "./" + app)
     ep, _ = lib["start"](stack, tmp + "/environment", ENVIRONMENT_DATABASE_URL=setup("environment"))
     port, _ = lib["start"](stack, tmp + "/agent_gateway", ENVIRONMENT_URL=f"http://127.0.0.1:{ep}",
                            IDENTITY_URL=f"http://127.0.0.1:{ip}", RUNTIME_PLANE_URL=f"http://127.0.0.1:{rp}",
-                           MCP_PROXY_PRIVATE_ORIGINS=origin)
+                           MCP_PROXY_PRIVATE_ORIGINS=origin if legacy_network else "")
     token, session = secrets.token_urlsafe(32), str(uuid.uuid4())
     digest = sha256(token.encode()).hexdigest()
     sql(f"INSERT INTO workspace_tokens(id,workspace_id,token_hash) VALUES ('w','w','{digest}')", "environment")
@@ -69,7 +70,24 @@ def gateway(stack, tmp, setup, sql, ip, rp, origin):
     return rpc, config
 
 
-def crawler(stack, tmp, sql, db, ip, port, *, bridge=False):
+def reader_url(sql, db, bridge):
+    # Only the fixture provisions and seeds the database. The real HTTP
+    # process must be able to serve the panel without the owner's grants.
+    endpoint = urlsplit(db)
+    assert endpoint.hostname == "127.0.0.1" and endpoint.port and endpoint.path == "/control_plane"
+    password = secrets.token_hex(24)
+    sql(f"CREATE ROLE crawler_reader LOGIN PASSWORD '{password}'", "crawler")
+    options = "\\set reader crawler_reader\n" + ("\\set bridge true\n" if bridge else "")
+    sql(options + (HERE / "reader.sql").read_text(), "crawler")
+    assert sql("""SELECT has_column_privilege('crawler_reader', 'credentials', 'confirmed_at', 'SELECT'),
+                         has_column_privilege('crawler_reader', 'credentials', 'encrypted_cookie', 'SELECT'),
+                         has_column_privilege('crawler_reader', 'credentials', 'account_ref', 'SELECT'),
+                         has_table_privilege('crawler_reader', 'jobs', 'UPDATE')""", "crawler") == (
+                             "t|f|f|f" if bridge else "f|f|f|f")
+    return f"postgres://crawler_reader:{password}@127.0.0.1:{endpoint.port}/crawler?sslmode=disable"
+
+
+def crawler(stack, tmp, sql, db, ip, port, *, bridge=False, issuer="https://infra.example.com"):
     binary = os.environ.get("CRAWLER_PROXY_BIN")
     if not binary:
         binary = tmp + "/proxy"
@@ -86,9 +104,9 @@ def crawler(stack, tmp, sql, db, ip, port, *, bridge=False):
     lib["start"](stack, [binary, "-config", str(ROOT / "crawler_proxy/conf/infra.yaml")], port,
                  DEPLOYMENT_MODE="infra", CRAWLER_INFRA_MANAGE="false", CRAWLER_INFRA_EXECUTE="false",
                  CRAWLER_INFRA_BRIDGE="true" if bridge else "false",
-                 DATABASE_URL=db.replace("/control_plane?", "/crawler?"),
+                 DATABASE_URL=reader_url(sql, db, bridge),
                  COOKIE_KEY_FILE=tmp + "/crawler.key", CRAWLER_DATA=tmp + "/jobs",
-                 CRAWLER_INFRA_ISSUER="https://infra.example.com",
+                 CRAWLER_INFRA_ISSUER=issuer,
                  CRAWLER_INFRA_JWKS_URL=f"http://127.0.0.1:{ip}/.well-known/jwks.json")
 
 

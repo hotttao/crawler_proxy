@@ -92,6 +92,18 @@ class BridgeTest(unittest.TestCase):
             for key in ("Cookie", "X-Workspace-ID", "X-Session-Token", "X-Platform-Caller"):
                 self.assertNotIn(key, h)
 
+    def test_bridge_body_preserves_signed_bytes(self):
+        body = b'{ "operation" : "list_crawl_site_statuses", "arguments": {"platforms":["dy"]} }\n'
+        self.request("POST /v1/catalog", 200, "Authorization: Bearer service-token",
+                     "Content-Type: application/json", f"Content-Length: {len(body)}",
+                     "DPoP: proof", "X-Service-Operation: ignored", "X-Bridge-Launch-ID: ignored",
+                     body=body)
+        _, _, headers, received = self.backend.calls.pop()
+        self.assertEqual(received, body)
+        self.assertEqual(headers["Authorization"], "Bearer service-token")
+        for name in ("DPoP", "X-Service-Operation", "X-Bridge-Launch-ID"):
+            self.assertNotIn(name, headers)
+
     def test_exact_routes_and_source(self):
         with redirect_stderr(io.StringIO()) as log:
             for route in ("GET /mcp", "POST /v1/me", "GET /v1/catalog", "GET /v1/jobs",
