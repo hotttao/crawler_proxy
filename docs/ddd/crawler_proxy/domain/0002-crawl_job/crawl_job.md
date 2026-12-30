@@ -2,7 +2,7 @@
 name: crawl_job
 description: 管理个人采集意图、任务状态与采集结果
 dependencies: [credential]
-related_workflow: [collect, authorize]
+related_workflow: [collect, authorize, infra-access]
 ---
 
 ## 一句话职责
@@ -23,11 +23,23 @@ related_workflow: [collect, authorize]
 
 | 能力 | 说明 | 对外接口/函数 |
 |---|---|---|
-| 提交 | 返回受理回执 | `SubmitJob`，Infra 幂等字段待 IDL 定义 |
-| 任务读取 | 列表、状态与恢复受理回执 | `ListJobs`、`GetJob`，按键查询待 IDL 定义 |
+| 提交 | 返回受理回执 | `SubmitJob`，Infra 内部支持 `submit_crawl_jobs` 和每项 `request_key` |
+| 任务读取 | 列表、状态与恢复受理回执 | `ListJobs`、`GetJob`，Infra 另有按键查询 `get_crawl_submission` |
 | 领取、收尾与恢复 | 内部队列与结果提交 | `Claim`、`Finish`、`Recover` |
-| 取消 | 指定任务或失效凭据下的活动任务 | `CancelJob`，按引用停止为内部目标能力 |
+| 取消 | 指定任务或失效凭据下的活动任务 | `CancelJob`，Infra 另有 `cancel_crawl_jobs`，按引用停止归授权与执行协作 |
 | 结果读取 | 按任务授权并分页 | `ListResults` |
+
+### ServiceSpec v2 的只读范围
+
+以上是服务具备的能力。[本次声明](../../../../spec/0001_crawler_proxy/0006_infra.md#service-v2)只选择以下读模型。运行请求经[接入流程](../../workflow/0005-infra-access/infra-access.md)到达，不能依据看见工具或面板就认定个人数据可见。
+
+| 读模型 | 实际操作与来源 | 约束 |
+|---|---|---|
+| CrawlCapability | `list_crawl_capabilities`，Agent 和面板 | 仅返回支持的平台、操作和执行器就绪情况。关闭执行时 `ready=false` 仍是一条成功的能力查询，无账号、任务或结果 |
+| 任务列表、任务详情 | `list_crawl_jobs`、`get_crawl_jobs`，仅面板 | 按签名浏览者过滤，包括总数、分页及每个批量 ID。跨所有者与不存在的任务同样处理 |
+| 任务结果 | `list_crawl_results`，仅面板 | 先核对任务所有者再分页。按允许字段投影，保留不完整标记和终态，不回传内部诊断或站点材料 |
+
+能力说明是即时读模型，无独立持久化。任务归个人所有，查询时始终以已核验的面板浏览者为准。工作区和浏览器各自变化时不复制任务。跨工作区访问本人数据仍要在目的工作区重新准入。切换账号、关闭面板或解除绑定不提交任务状态变化。`bridge` 不查询任务，`app` 不在声明中。提交、回执恢复、取消与真实站点执行均未通过此次声明开放。
 
 ## 聚合与不变量
 
