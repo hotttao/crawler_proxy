@@ -14,6 +14,7 @@ import (
 	credentialrepo "media_harness/crawler_proxy/biz/dal/repo/credential"
 	jobrepo "media_harness/crawler_proxy/biz/dal/repo/job"
 	panel "media_harness/crawler_proxy/biz/handler/infra"
+	credsvc "media_harness/crawler_proxy/biz/service/credential"
 	jobsvc "media_harness/crawler_proxy/biz/service/job"
 	"media_harness/crawler_proxy/biz/shared/engine"
 	"media_harness/crawler_proxy/biz/shared/infragrant"
@@ -41,10 +42,14 @@ func process(cfg *configpb.Config) *engine.Process {
 func services(db *gorm.DB, manage bool, key cipher.AEAD, verifier authorize.Verifier, runner collect.Engine) (panel.Services, *collect.Infra) {
 	tx := dal.TxRunner{DB: db}
 	repo := jobrepo.New(db)
-	accounts := authorize.New(credentialrepo.New(db), tx, key, verifier, repo)
+	credentials := credentialrepo.New(db)
+	accounts := authorize.New(credentials, tx, key, verifier, repo)
 	tasks := collect.New(repo, tx, accounts, runner)
 	issue := manage && key != nil && verifier != nil
-	return panel.Services{Jobs: jobsvc.New(repo), Accounts: accounts, Tasks: tasks, Manage: manage, Enrollment: issue, Execution: issue && runner != nil}, tasks
+	return panel.Services{
+		Sites: credsvc.NewSites(credentials), Jobs: jobsvc.New(repo), Accounts: accounts, Tasks: tasks,
+		Manage: manage, Enrollment: issue, Execution: issue && runner != nil,
+	}, tasks
 }
 
 func serveInfra(cfg *configpb.Config, verifier authorize.Verifier) error {
@@ -74,6 +79,7 @@ func serveInfra(cfg *configpb.Config, verifier authorize.Verifier) error {
 		runner = process(cfg)
 	}
 	api, worker := services(db, cfg.Deployment.Manage, key, verifier, runner)
+	api.Bridge = cfg.Deployment.Bridge
 	worker.Pause()
 	h := serverhertz.New(cfg)
 	registerInfra(h, auth, api)

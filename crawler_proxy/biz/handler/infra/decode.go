@@ -28,6 +28,10 @@ func arguments(op string, raw []byte) (*pb.CatalogArguments, bool) {
 	a := new(pb.CatalogArguments)
 	var fields map[string]any
 	switch op {
+	case listSiteStatuses:
+		fields = map[string]any{"platforms": &a.Platforms}
+	case getSiteReceipt:
+		fields = map[string]any{"platform": &a.Platform, "intent_id": &a.IntentId, "credential_id": &a.CredentialId}
 	case listJobs, listResults, listAuthorizations:
 		fields = map[string]any{"limit": &a.Limit, "offset": &a.Offset}
 		if op == listJobs {

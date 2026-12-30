@@ -6,7 +6,7 @@ import "google/api/annotations.proto";
 
 option go_package = "crawler_proxy/infra";
 
-// Infra panel only. GET /v1/me uses CredentialService.GetIdentity's wire type.
+// Infra panel and scoped CookieBridge queries. GET /v1/me uses CredentialService.GetIdentity's wire type.
 service InfraService {
   rpc Catalog(CatalogRequest) returns (CatalogResponse) {
     option (api.post) = "/v1/catalog";
@@ -15,7 +15,7 @@ service InfraService {
 }
 
 message CatalogRequest {
-  // One exact operation from the panel grant and local capability set.
+  // One exact operation from the signed grant and local capability set.
   string operation = 1;
   CatalogArguments arguments = 2;
 }
@@ -38,6 +38,7 @@ message CatalogArguments {
   optional string proof_ref = 14;
   optional string request_key = 15;
   repeated Submission items = 16;
+  repeated string platforms = 17;
 }
 
 message Submission {
@@ -67,7 +68,7 @@ message CatalogResponse {
 }
 
 message CatalogData {
-  repeated CatalogItem items = 1 [(api.go_tag) = "json:\"items\""];
+  repeated CatalogItem items = 1 [(api.go_tag) = "json:\"items,omitzero\""];
   optional int32 total = 2;
   optional int32 next_offset = 3;
   optional string status = 4;
@@ -77,6 +78,9 @@ message CatalogData {
   optional string confirm_before = 8;
   CatalogItem authorization = 9;
   CatalogItem submission = 10;
+  string as_of = 11;
+  AuthorizationReceipt receipt = 12;
+  CatalogItem site = 13;
 }
 
 // Each operation returns a single kind of item. A batch lookup wraps
@@ -106,4 +110,34 @@ message CatalogItem {
   repeated string purposes = 22;
   optional int64 stopping = 23;
   optional bool replayed = 24;
+  // Read-only site summary. Only the bridge source may receive these fields.
+  string state = 25;
+  string reason = 26;
+  SiteLogin login = 27;
+  string progress = 28;
+  string confirm_before = 29;
+  repeated string actions = 30 [(api.go_tag) = "json:\"actions,omitzero\""];
+  SiteExecution execution = 31;
+  AuthorizationReceipt current = 32;
+  AuthorizationReceipt last_confirmed = 33;
+}
+
+message AuthorizationReceipt {
+  string platform = 1;
+  string credential_id = 2;
+  string intent_id = 3;
+  string label = 4;
+  repeated string purposes = 5;
+  string expires_at = 6;
+  string status = 7;
+  string confirmed_at = 8;
+}
+
+message SiteLogin {
+  string state = 1;
+}
+
+message SiteExecution {
+  bool ready = 1 [(api.go_tag) = "json:\"ready\""];
+  repeated string operations = 2 [(api.go_tag) = "json:\"operations\""];
 }

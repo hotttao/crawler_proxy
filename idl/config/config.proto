@@ -20,6 +20,8 @@ message DeploymentConfig {
   bool manage = 2;
   // Requires an installed trusted consent verifier and management enabled.
   bool execute = 3;
+  // Opt in to source-scoped CookieBridge metadata reads only.
+  bool bridge = 4;
 }
 
 message DatabaseConfig {

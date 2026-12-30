@@ -90,8 +90,8 @@ func (r *Repository) LockActive(ctx context.Context, owner string, req d.Request
 
 func (r *Repository) InsertAuthorization(ctx context.Context, a d.Authorization, encrypted []byte) error {
 	return dal.FromContext(ctx, r.db).Exec(`INSERT INTO credentials
-		(id,owner_id,device_id,platform,encrypted_cookie,status,updated_at,intent_id,account_ref,purposes,expires_at)
-		VALUES (?,?,?,?,?,'active',clock_timestamp(),?,?,?,?)`, a.CredentialID, a.OwnerID, a.BrowserID, a.Platform,
+		(id,owner_id,device_id,platform,encrypted_cookie,status,updated_at,intent_id,account_ref,purposes,expires_at,confirmed_at)
+		VALUES (?,?,?,?,?,'active',clock_timestamp(),?,?,?,?,clock_timestamp())`, a.CredentialID, a.OwnerID, a.BrowserID, a.Platform,
 		encrypted, a.IntentID, a.AccountRef, pq.Array(a.Purposes), a.ExpiresAt).Error
 }
 

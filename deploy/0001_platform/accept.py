@@ -69,14 +69,14 @@ def gateway(stack, tmp, setup, sql, ip, rp, origin):
     return rpc, config
 
 
-def crawler(stack, tmp, sql, db, ip, port):
+def crawler(stack, tmp, sql, db, ip, port, *, bridge=False):
     binary = os.environ.get("CRAWLER_PROXY_BIN")
     if not binary:
         binary = tmp + "/proxy"
         subprocess.run(["go", "build", "-o", binary, "./crawler_proxy"], cwd=ROOT, check=True)
     sql("CREATE DATABASE crawler", "postgres")
     migrations = sorted((ROOT / "crawler_proxy/migrations").glob("*.up.sql"))
-    assert [p.name[:6] for p in migrations] == [f"{n:06}" for n in range(1, 7)]
+    assert [p.name[:6] for p in migrations] == [f"{n:06}" for n in range(1, 8)]
     sql("\n".join(p.read_text() for p in migrations), "crawler")
     for owner in ("a", "b"):
         job = str(uuid.uuid4())
@@ -85,6 +85,7 @@ def crawler(stack, tmp, sql, db, ip, port):
                 INSERT INTO job_results VALUES ('{job}',0,'video','{{"title":"sample-{owner}"}}');""", "crawler")
     lib["start"](stack, [binary, "-config", str(ROOT / "crawler_proxy/conf/infra.yaml")], port,
                  DEPLOYMENT_MODE="infra", CRAWLER_INFRA_MANAGE="false", CRAWLER_INFRA_EXECUTE="false",
+                 CRAWLER_INFRA_BRIDGE="true" if bridge else "false",
                  DATABASE_URL=db.replace("/control_plane?", "/crawler?"),
                  COOKIE_KEY_FILE=tmp + "/crawler.key", CRAWLER_DATA=tmp + "/jobs",
                  CRAWLER_INFRA_ISSUER="https://infra.example.com",

@@ -234,6 +234,15 @@ func TestAuthorizationLifecycle(t *testing.T) {
 	if errs[0] != nil || errs[1] != nil || first.CredentialID == "" || first.CredentialID != results[1].CredentialID {
 		t.Fatal("concurrent confirm did not converge", errs)
 	}
+	confirmedAt := func(id string) time.Time {
+		t.Helper()
+		var confirmed time.Time
+		if err := db.Raw("SELECT confirmed_at FROM credentials WHERE id=?", id).Row().Scan(&confirmed); err != nil || confirmed.IsZero() {
+			t.Fatal("missing database confirmation time", err)
+		}
+		return confirmed
+	}
+	original := confirmedAt(first.CredentialID)
 	if _, err := w.Confirm(ctx, "a", in, "approved-b"); !errors.Is(err, d.ErrUnavailable) {
 		t.Fatal("conflicting replay accepted", err)
 	}
@@ -294,6 +303,10 @@ func TestAuthorizationLifecycle(t *testing.T) {
 	if replay := confirm("a", in, "approved-a"); replay.CredentialID != first.CredentialID || replay.Status != "revoked" {
 		t.Fatal("old proof reactivated")
 	}
+	if !confirmedAt(first.CredentialID).Equal(original) {
+		t.Fatal("replacement or retry changed confirmation time")
+	}
+	thirdTime := confirmedAt(third.CredentialID)
 	items, total, err := reader.List(ctx, "a", 2, 1)
 	if err != nil || total != 3 || len(items) != 2 {
 		t.Fatal("history pagination failed", err)
@@ -305,6 +318,9 @@ func TestAuthorizationLifecycle(t *testing.T) {
 	waiting := begin("a")
 	if got, err := reader.Invalidate(ctx, "a", third.CredentialID); err != nil || got.Status != "invalid" {
 		t.Fatal("invalidate failed", err)
+	}
+	if !confirmedAt(third.CredentialID).Equal(thirdTime) {
+		t.Fatal("termination changed confirmation time")
 	}
 	if _, err := w.Confirm(ctx, "a", waiting, "approved-a"); !errors.Is(err, d.ErrUnavailable) {
 		t.Fatal("invalidated intent accepted", err)
@@ -406,6 +422,7 @@ func TestLegacyCredentialBeforeAuthorizationMigration(t *testing.T) {
 		}
 	}
 	// Recreate the 000004 schema in this test's disposable search_path.
+	apply("000007_authorization_confirmed_at.down")
 	apply("000006_job_request_keys.down")
 	apply("000005_account_authorizations.down")
 	ctx := t.Context()
@@ -452,6 +469,7 @@ func TestLegacyCredentialBeforeAuthorizationMigration(t *testing.T) {
 	// The same repository must observe an upgrade without a process restart.
 	apply("000005_account_authorizations.up")
 	apply("000006_job_request_keys.up")
+	apply("000007_authorization_confirmed_at.up")
 	if raw, err := legacy.ResolveForExecution(ctx, "a", second, "dy"); err != nil || string(raw) != "third" {
 		t.Fatal("upgrade broke legacy execution", err)
 	}

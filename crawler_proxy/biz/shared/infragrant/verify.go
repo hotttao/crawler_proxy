@@ -10,10 +10,15 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"media_harness/internal/hertz_infra/config"
 )
 
-const audience = "service:media-crawler"
+const (
+	audience         = "service:media-crawler"
+	ListSiteStatuses = "list_crawl_site_statuses"
+	GetSiteReceipt   = "get_crawl_site_receipt"
+)
 
 var (
 	ErrUnavailable = errors.New("Infra signing keys unavailable")
@@ -28,6 +33,10 @@ type Claims struct {
 	Source         string   `json:"source"`
 	Actor          string   `json:"actor"`
 	WorkspaceID    string   `json:"workspace_id"`
+	BrowserID      string   `json:"browser_id"`
+	BindingVersion int64    `json:"binding_version"`
+	Platforms      []string `json:"platforms"`
+	ManagedAgent   string   `json:"managed_agent"`
 	SessionID      string   `json:"session_id"`
 	ClientID       string   `json:"client_id"`
 	Method         string   `json:"method"`
@@ -73,6 +82,13 @@ func (c *Claims) matches(issuer, method, path string) bool {
 
 func (c *Claims) authorizeSource() error {
 	switch c.Source {
+	case "bridge":
+		if !c.ValidBridgeScope() {
+			return errInvalid
+		}
+		if c.Method == "POST" && c.Path == "/v1/catalog" && c.BridgeOperation() {
+			return nil
+		}
 	case "agent":
 		if c.Actor != "agent_gateway" || !identifier(c.WorkspaceID) || c.ClientID != "" ||
 			c.SessionID != "" && !identifier(c.SessionID) {
@@ -118,4 +134,41 @@ func (v *Verifier) Verify(ctx context.Context, authorization, method, path strin
 		return nil, err
 	}
 	return claims, nil
+}
+
+// ValidBridgeScope checks signed scope before any arguments are considered.
+func (c *Claims) ValidBridgeScope() bool {
+	if c.Actor != "control_plane" || !identifier(c.WorkspaceID) || c.ClientID != "" || c.SessionID != "" || c.ManagedAgent != "" {
+		return false
+	}
+	browser, err := uuid.Parse(c.BrowserID)
+	if err != nil || len(c.BrowserID) != 36 || browser == uuid.Nil || c.BindingVersion <= 0 || len(c.Platforms) < 1 || len(c.Platforms) > 7 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, platform := range c.Platforms {
+		switch platform {
+		case "dy", "xhs", "ks", "bili", "wb", "tieba", "zhihu":
+		default:
+			return false
+		}
+		if seen[platform] {
+			return false
+		}
+		seen[platform] = true
+	}
+	return true
+}
+
+func (c *Claims) BridgeOperation() bool {
+	if len(c.Operations) != 1 {
+		return false
+	}
+	switch c.Operations[0] {
+	case ListSiteStatuses:
+		return true
+	case GetSiteReceipt:
+		return len(c.Platforms) == 1
+	}
+	return false
 }

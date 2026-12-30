@@ -7,6 +7,7 @@ import (
 
 	d "media_harness/crawler_proxy/biz/domain/credential"
 	job "media_harness/crawler_proxy/biz/domain/job"
+	credsvc "media_harness/crawler_proxy/biz/service/credential"
 	jobsvc "media_harness/crawler_proxy/biz/service/job"
 	"media_harness/crawler_proxy/biz/workflow/authorize"
 	pb "media_harness/internal/hertz_gen/model/crawler_proxy/infra"
@@ -25,6 +26,8 @@ const (
 // particular signed grant. Only their intersection can ever be advertised.
 type Services struct {
 	Jobs       *jobsvc.Service
+	Sites      *credsvc.Sites
+	Bridge     bool
 	Accounts   *authorize.Workflow
 	Tasks      Tasks
 	Manage     bool
@@ -39,7 +42,10 @@ type Tasks interface {
 	Ready() bool
 }
 
-func (s Services) supports(op string) bool {
+func (s *request) supports(op string) bool {
+	if s.claims.Source == "bridge" {
+		return s.Bridge && s.Sites != nil && (op == listSiteStatuses || op == getSiteReceipt)
+	}
 	switch op {
 	case capabilities, listJobs, getJobs, listResults:
 		return true

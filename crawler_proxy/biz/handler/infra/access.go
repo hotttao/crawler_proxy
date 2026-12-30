@@ -62,7 +62,7 @@ func Access(auth Authenticator, services Services) app.HandlerFunc {
 			fail(c, 403, "forbidden", rid)
 		case err != nil || claims == nil || claims.Subject == "":
 			fail(c, 401, "invalid_credential", rid)
-		case claims.WorkspaceID == "" || path == "/mcp" && claims.Source != "agent" || path != "/mcp" && claims.Source != "panel":
+		case claims.WorkspaceID == "" || !services.permits(claims, string(c.Method()), path):
 			fail(c, 403, "forbidden", claims.CorrelationID)
 		default:
 			r := &request{claims: claims, Services: services}
@@ -90,4 +90,16 @@ func Identity(ctx context.Context, c *app.RequestContext) {
 		}
 	}
 	c.JSON(200, &credential.IdentityView{Id: r.claims.Subject, WorkspaceId: r.claims.WorkspaceID, Operations: ops})
+}
+
+func (s Services) permits(c *infragrant.Claims, method, path string) bool {
+	switch c.Source {
+	case "agent":
+		return path == "/mcp"
+	case "panel":
+		return path == "/v1/me" || path == "/v1/catalog"
+	case "bridge":
+		return s.Bridge && method == "POST" && path == "/v1/catalog" && c.ValidBridgeScope() && c.BridgeOperation()
+	}
+	return false
 }

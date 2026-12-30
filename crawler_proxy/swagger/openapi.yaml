@@ -280,6 +280,27 @@ paths:
                                 $ref: '#/components/schemas/Status'
 components:
     schemas:
+        AuthorizationReceipt:
+            type: object
+            properties:
+                platform:
+                    type: string
+                credential_id:
+                    type: string
+                intent_id:
+                    type: string
+                label:
+                    type: string
+                purposes:
+                    type: array
+                    items:
+                        type: string
+                expires_at:
+                    type: string
+                status:
+                    type: string
+                confirmed_at:
+                    type: string
         CatalogArguments:
             type: object
             properties:
@@ -324,6 +345,10 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/Submission'
+                platforms:
+                    type: array
+                    items:
+                        type: string
         CatalogData:
             type: object
             properties:
@@ -350,6 +375,12 @@ components:
                 authorization:
                     $ref: '#/components/schemas/CatalogItem'
                 submission:
+                    $ref: '#/components/schemas/CatalogItem'
+                as_of:
+                    type: string
+                receipt:
+                    $ref: '#/components/schemas/AuthorizationReceipt'
+                site:
                     $ref: '#/components/schemas/CatalogItem'
         CatalogError:
             type: object
@@ -416,6 +447,27 @@ components:
                     type: string
                 replayed:
                     type: boolean
+                state:
+                    type: string
+                    description: Read-only site summary. Only the bridge source may receive these fields.
+                reason:
+                    type: string
+                login:
+                    $ref: '#/components/schemas/SiteLogin'
+                progress:
+                    type: string
+                confirm_before:
+                    type: string
+                actions:
+                    type: array
+                    items:
+                        type: string
+                execution:
+                    $ref: '#/components/schemas/SiteExecution'
+                current:
+                    $ref: '#/components/schemas/AuthorizationReceipt'
+                last_confirmed:
+                    $ref: '#/components/schemas/AuthorizationReceipt'
             description: |-
                 Each operation returns a single kind of item. A batch lookup wraps
                  an individual job in data or returns an error at the same input index.
@@ -424,7 +476,7 @@ components:
             properties:
                 operation:
                     type: string
-                    description: One exact operation from the panel grant and local capability set.
+                    description: One exact operation from the signed grant and local capability set.
                 arguments:
                     $ref: '#/components/schemas/CatalogArguments'
         CatalogResponse:
@@ -551,6 +603,20 @@ components:
                     type: string
                 payload_json:
                     type: string
+        SiteExecution:
+            type: object
+            properties:
+                ready:
+                    type: boolean
+                operations:
+                    type: array
+                    items:
+                        type: string
+        SiteLogin:
+            type: object
+            properties:
+                state:
+                    type: string
         Status:
             type: object
             properties:
@@ -619,5 +685,5 @@ tags:
     - name: CredentialService
     - name: HealthService
     - name: InfraService
-      description: Infra panel only. GET /v1/me uses CredentialService.GetIdentity's wire type.
+      description: Infra panel and scoped CookieBridge queries. GET /v1/me uses CredentialService.GetIdentity's wire type.
     - name: JobService

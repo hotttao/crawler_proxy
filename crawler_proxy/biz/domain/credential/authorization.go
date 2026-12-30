@@ -57,11 +57,15 @@ type Authorization struct {
 	Request
 }
 
-func (a Authorization) Summary() Summary {
+func ReferenceLabel(platform, id string) string {
 	// Use a public reference suffix. A short account_ref must never be revealed.
+	return platform + " ••••" + id[:min(8, len(id))]
+}
+
+func (a Authorization) Summary() Summary {
 	return Summary{
 		Account: Account{CredentialID: a.CredentialID, Platform: a.Platform,
-			Label: a.Platform + " ••••" + a.CredentialID[:min(8, len(a.CredentialID))], ExpiresAt: a.ExpiresAt.UTC()},
+			Label: ReferenceLabel(a.Platform, a.CredentialID), ExpiresAt: a.ExpiresAt.UTC()},
 		IntentID: a.IntentID, BrowserID: a.BrowserID, Status: a.Status, Purposes: slices.Clone(a.Purposes),
 	}
 }

@@ -26,7 +26,7 @@ const (
 	listResults  = "list_crawl_results"
 )
 
-// Catalog serves a single panel command.
+// Catalog serves a single signed command.
 // @router /v1/catalog [POST]
 func Catalog(ctx context.Context, c *app.RequestContext) {
 	r, ok := ctx.Value(panelKey{}).(*request)
@@ -58,6 +58,9 @@ func Catalog(ctx context.Context, c *app.RequestContext) {
 	var err error
 	status := 200
 	switch op {
+	case listSiteStatuses, getSiteReceipt:
+		r.readSites(ctx, c, a)
+		return
 	case capabilities, listJobs, getJobs, listResults:
 		data, err = r.read(ctx, op, a)
 	case getSubmission, submitJobs, cancelJobs:
@@ -107,11 +110,7 @@ func (r request) read(ctx context.Context, op string, a *pb.CatalogArguments) (*
 	owner := r.claims.Subject
 	data := &pb.CatalogData{Items: []*pb.CatalogItem{}}
 	if op == capabilities {
-		data.Ready = new(r.Execution && r.Tasks != nil && r.Tasks.Ready())
-		if *data.Ready {
-			data.Items = append(data.Items, &pb.CatalogItem{Platform: "dy", Operation: "detail", Comments: new(bool), MaxItems: new(int32(100))})
-		}
-		return data, nil
+		return r.capabilityData(), nil
 	}
 	if r.Jobs == nil {
 		return nil, errors.New("no storage")
@@ -187,4 +186,12 @@ func writePage(c *app.RequestContext, id string, data *pb.CatalogData, offset in
 		}
 		data.Items = data.Items[:len(data.Items)/2]
 	}
+}
+
+func (r request) capabilityData() *pb.CatalogData {
+	data := &pb.CatalogData{Items: []*pb.CatalogItem{}, Ready: new(r.Execution && r.Tasks != nil && r.Tasks.Ready())}
+	if data.GetReady() {
+		data.Items = append(data.Items, &pb.CatalogItem{Platform: "dy", Operation: "detail", Comments: new(bool), MaxItems: new(int32(100))})
+	}
+	return data
 }

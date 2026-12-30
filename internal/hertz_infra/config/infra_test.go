@@ -23,6 +23,7 @@ func setInfraEnv(t *testing.T) map[string]string {
 	t.Setenv("SERVER_ADDR", "")
 	t.Setenv("CRAWLER_INFRA_MANAGE", "")
 	t.Setenv("CRAWLER_INFRA_EXECUTE", "")
+	t.Setenv("CRAWLER_INFRA_BRIDGE", "")
 	return required
 }
 
@@ -133,5 +134,19 @@ func TestWriteSwitches(t *testing.T) {
 	t.Setenv("CRAWLER_INFRA_MANAGE", "true")
 	if cfg, err := Load(file); err != nil || !cfg.Deployment.Manage || !cfg.Deployment.Execute {
 		t.Fatal("switches not loaded")
+	}
+}
+
+func TestBridgeReadOptIn(t *testing.T) {
+	setInfraEnv(t)
+	t.Setenv("DEPLOYMENT_MODE", "infra")
+	for _, on := range []bool{false, true} {
+		if on {
+			t.Setenv("CRAWLER_INFRA_BRIDGE", "true")
+		}
+		cfg, err := Load(confDir + "infra.yaml")
+		if err != nil || cfg.Deployment.Bridge != on || cfg.Deployment.Manage || cfg.Deployment.Execute {
+			t.Fatal("invalid read switch", err)
+		}
 	}
 }
