@@ -6,7 +6,7 @@
 
 | 领域 | 拥有的对象与事实 | 协作流程 |
 |---|---|---|
-| [credential](domain/0001-credential/credential.md) | 站点授权 AccountAuthorization、凭据 Credential、站点账号 SiteAccount 和来源 BrowserSource。决定授权范围、失效、撤销与重新授权 | [逐站授权与停止使用](workflow/0004-authorize/authorize.md) |
+| [credential](domain/0001-credential/credential.md) | 站点授权 AccountAuthorization、凭据 Credential、站点账号 SiteAccount 和来源 BrowserSource。决定授权范围、失效、撤销与重新授权。授权回执归该领域，站点授权状态为只读视图 | [逐站授权与停止使用](workflow/0004-authorize/authorize.md) |
 | [crawl_job](domain/0002-crawl_job/crawl_job.md) | 采集任务 CrawlJob、结果项 JobResult、商品观察 ProductObservation。决定目标、执行状态与结果完整性 | [采集执行](workflow/0001-collect/collect.md) |
 
 ## 哪一方可以确认完成
@@ -15,6 +15,10 @@
 - **任务**在入库后才算受理。执行器退出后，服务还要识别取消、核验结果并提交终态。关闭页面、结束对话、禁用扩展均不等于取消任务。站点退出若未通知服务，无法承诺即时发现。
 - **数据**归已核验的主体。面板按浏览者，Agent 按平台确认的代表关系判断。个人身份和托管身份分开。无法证明可以向共享会话披露的数据不返回给 Agent。列表、总数、按 ID 访问与写操作均检查范围。
 - **外部对象**由各自系统维护。Infra 管服务注册、工作区配置和身份，站点管会话有效性，Media App 管研究样本与商品主档。采集服务不承接发布、改编、通用工作流或桌面浏览器调度。
+
+## CookieBridge 展示边界（待评审）
+
+[跨服务流程](../../../../../github/media_infra/docs/ddd/workflow/0003-site-authorization/site-authorization.md)只向已核验的本人、本浏览器返回所选站点的授权摘要。授权可按浏览器跨工作区复用，工作区单独决定本次是否准入。弹窗中的站点登录观察归外部站点，执行器就绪由服务运行配置决定。采集服务不接收扩展自报的“已同步”布尔值，断连也不自动撤销许可。
 
 ## 实现边界
 
