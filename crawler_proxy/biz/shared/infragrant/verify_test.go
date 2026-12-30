@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -70,7 +71,7 @@ func grant() jwt.MapClaims {
 		"iss": issuer, "purpose": "service", "aud": "service:media-crawler", "sub": "Owner.A",
 		"source": "panel", "actor": "control_plane", "workspace_id": "w",
 		"method": "GET", "path": "/v1/me", "operations": []string{"session.read", "list_crawl_jobs"},
-		"iat": now, "exp": now + 60, "jti": "id", "policy_revision": "p1", "correlation_id": "c1",
+		"iat": now, "exp": now + 60, "jti": "id", "policy_revision": "v2-r17", "correlation_id": "c1",
 	}
 }
 
@@ -113,8 +114,28 @@ func TestServiceRoutes(t *testing.T) {
 			t.Errorf("%+v: got %v", tt, err)
 		}
 		if got != nil && (got.Subject != "Owner.A" || got.WorkspaceID != "w" || got.Source != tt.source ||
-			got.CorrelationID != "c1" || got.PolicyRevision != "p1" || !slices.Equal(got.Operations, g["operations"].([]string))) {
+			got.CorrelationID != "c1" || got.PolicyRevision != "v2-r17" || !slices.Equal(got.Operations, g["operations"].([]string))) {
 			t.Errorf("%+v: lost verified grant fields", tt)
+		}
+	}
+}
+
+func TestManagedAgentSession(t *testing.T) {
+	s := newSigner(t, "k")
+	v := newTestVerifier(t, func(w http.ResponseWriter, r *http.Request) { s.publish(w) })
+	g := grant()
+	g["source"], g["actor"], g["method"], g["path"] = "agent", "agent_gateway", "POST", "/mcp"
+	g["managed_agent"], g["session_id"] = "editor", "turn"
+	g["operations"] = []string{"list_crawl_capabilities"}
+	got, err := v.Verify(t.Context(), s.bearer(t, g), "POST", "/mcp")
+	if err != nil || got.ManagedAgent != "editor" || got.SessionID != "turn" {
+		t.Fatalf("managed agent session: %v", err)
+	}
+	for field, value := range map[string]string{"session_id": "", "managed_agent": " ", "browser_id": "browser"} {
+		invalid := maps.Clone(g)
+		invalid[field] = value
+		if _, err := v.Verify(t.Context(), s.bearer(t, invalid), "POST", "/mcp"); !errors.Is(err, errInvalid) {
+			t.Errorf("invalid %s: %v", field, err)
 		}
 	}
 }
@@ -158,7 +179,12 @@ func TestInvalidCredentials(t *testing.T) {
 		"blank subject":        {"sub": " "},
 		"missing workspace":    {"workspace_id": ""},
 		"client":               {"client_id": "client"},
+		"panel with agent":     {"managed_agent": "editor"},
+		"panel with browser":   {"browser_id": "browser"},
+		"panel with binding":   {"binding_version": 1},
+		"panel with digest":    {"body_sha256": strings.Repeat("a", 64)},
 		"missing revision":     {"policy_revision": nil},
+		"numeric revision":     {"policy_revision": 17},
 		"missing correlation":  {"correlation_id": nil},
 		"missing jti":          {"jti": nil},
 		"empty operations":     {"operations": []string{}},

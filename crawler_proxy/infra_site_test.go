@@ -52,6 +52,28 @@ func (fn siteStore) SiteSnapshot(_ context.Context, q d.SiteQuery) (d.SiteSnapsh
 	return fn(q)
 }
 
+func TestPanelAndBridgeGrantsArePerRequest(t *testing.T) {
+	reader := siteStore(func(q d.SiteQuery) (d.SiteSnapshot, error) {
+		return d.SiteSnapshot{AsOf: time.Now()}, nil
+	})
+	f := newServices(t, panel.Services{Bridge: true, Sites: svc.NewSites(reader)})
+	me := f.bearer(t, "viewer", "/v1/me", "session.read", "list_crawl_jobs", siteList)
+	if got := f.call(t, "GET", "/v1/me", me, "", 200); got != `{"id":"viewer","workspace_id":"demo","operations":["session.read","list_crawl_jobs"]}` {
+		t.Fatal(got)
+	}
+
+	// A later POST can lose an advertised operation and allow one absent from GET.
+	post := f.bearer(t, "viewer", catalogPath, "list_crawl_capabilities")
+	f.call(t, "POST", catalogPath, post, `{"operation":"list_crawl_jobs","arguments":{}}`, 403)
+	f.call(t, "POST", catalogPath, post, `{"operation":"list_crawl_capabilities","arguments":{}}`, 200)
+
+	// Same viewer, workspace and route. Only the paired browser can read site status.
+	const body = `{ "arguments": {"platforms": ["dy"]}, "operation": "list_crawl_site_statuses" }`
+	bridge := f.bridgeBearer(t, "viewer", uuid.NewString(), siteList, body, jwt.MapClaims{"policy_revision": "v2-r17"})
+	f.call(t, "POST", catalogPath, bridge, body, 200)
+	f.call(t, "POST", catalogPath, post, body, 403)
+}
+
 func TestBridgeGrantAndArguments(t *testing.T) {
 	browser := uuid.NewString()
 	var calls int

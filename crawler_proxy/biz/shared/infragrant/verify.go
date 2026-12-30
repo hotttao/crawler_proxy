@@ -84,6 +84,12 @@ func (c *Claims) matches(issuer, method, path string) bool {
 }
 
 func (c *Claims) authorizeSource() error {
+	if c.Source != "bridge" && (c.BrowserID != "" || c.BindingVersion != 0 || c.BodySHA256 != "") {
+		return errInvalid
+	}
+	if c.ManagedAgent != "" && (c.Source != "agent" || !identifier(c.ManagedAgent) || c.SessionID == "") {
+		return errInvalid
+	}
 	switch c.Source {
 	case "bridge":
 		if !c.ValidBridgeScope() {
