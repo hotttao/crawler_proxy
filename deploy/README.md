@@ -37,7 +37,9 @@ GRANT SELECT (owner_id, device_id, platform, pending_intent_id, confirm_before)
   ON account_authorizations TO crawler_reader;
 ```
 
-Control Plane 在 `POST /v1/catalog` 使用 Identity 为单次调用签发的 `source=bridge` 凭据。策略仅允许 `list_crawl_site_statuses` 和 `get_crawl_site_receipt`。前者传 `platforms`，后者传 `platform` 及 `intent_id` 或 `credential_id` 其一。站点集合必须与签名完全匹配。查询不探测网站登录，不发起授权或任务。管理和执行开关保持关闭。回退时保留可空确认时间列。
+CookieBridge 在 `X-Service-Operation` 指定本次操作，请求体沿用 `{"operation":"…","arguments":{…}}`。Infra 校验连接、工作区、服务和操作权限，将原始请求体转发到 `POST /v1/catalog`。Identity 签发的 `source=bridge` 凭据必须含本人、浏览器、绑定版本、唯一操作和 `body_sha256`。摘要为原始请求体 SHA-256 的 64 位小写十六进制值。禁止中途重编码 JSON。缺少摘要或修改一个字节都会被拒绝。
+
+Crawler 在验签并核对摘要后解析业务请求，检查 `operation` 与凭据中的唯一操作一致。仅允许 `list_crawl_site_statuses` 和 `get_crawl_site_receipt`。前者传 1 至 7 个不重复站点组成的 `platforms`，后者传 `platform` 及 `intent_id` 或 `credential_id` 其一。查询不探测网站登录，不发起授权或任务。管理和执行开关保持关闭。回退时保留可空确认时间列。
 
 从仓库根目录执行，`DEPLOYMENT_MODE` 若设置必须为 `infra`。
 

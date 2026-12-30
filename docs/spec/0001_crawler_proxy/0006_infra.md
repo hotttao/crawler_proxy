@@ -29,6 +29,7 @@
 - 每请求校验 Bearer。仅接受已配置签发者的 ES256 签名，按 kid 查固定公钥集，核对 `purpose=service`、唯一受众 `service:media-crawler`、非空 sub、iat、exp、最长 60 秒、来源、代理、方法和最终路径。未知密钥刷新一次，无法验证拒绝。只记录 correlation_id、policy_revision、操作与安全结果码。
 - 本库固定一个签发者，以 sub 原值作 owner_id。更换签发者必须隔离存储或明确迁移。拒绝来自请求体、明文头、用户名或 browser_id 的身份，禁止回退个人 Token、旧身份、匿名或远端 OAuth。
 - `source=panel` 要求 `actor=control_plane` 和 workspace_id，资源主体为浏览者。浏览器只传同源会话及 `X-Workspace-ID`，写操作由平台检查 Origin。`source=agent` 要求 `actor=agent_gateway` 和 workspace_id，按工作区所有者判断，session_id 可选。工具名或管理命令必须在 operations 中，并再次判断资源归属。首版拒绝 app 和机器调用。
+- `source=bridge` 仅在 `CRAWLER_INFRA_BRIDGE=true` 时接受，固定 `actor=control_plane` 和 `POST /v1/catalog`。要求非空工作区、浏览器 UUID、正数绑定版本、唯一操作和 `body_sha256`，禁止应用或 Agent 会话字段。摘要是未经重编码的原始请求体的 SHA-256 小写十六进制值。Infra 根据 `X-Service-Operation` 限制签名操作并转发原始消息。Crawler [验签](../../../crawler_proxy/biz/shared/infragrant/verify.go)后先核对摘要，再解析消息并核对操作。站点、意图、凭据和返回字段由 Crawler 裁决。摘要格式错误或缺失返回 401，正文与签名不符返回 403。
 - Agent 凭据不能单独证明共享会话的实际阅读者。默认只开无个人数据的能力发现。私有工具需可信的披露授权，缺少该能力时即使已绑定、直接调用或猜中 ID 也拒绝。个人账号与托管账号之间不自动授予代理权限。面板查询本人资源可独立验收。
 
 <a id="contracts"></a>
@@ -41,7 +42,14 @@
 |---|---|---|
 | 工作区 MCP 代理 | POST /mcp | Streamable HTTP JSON。支持 initialize、notifications/initialized、tools/list、tools/call。每个请求鉴权，握手不缓存业务权限 |
 | GET /_saas/media-crawler/me | GET /v1/me | `session.read`，返回 `{id,workspace_id,operations}`。只展示该主体获准的界面动作，实际调用独立校验 |
-| POST /_saas/media-crawler/catalog | POST /v1/catalog | 单个 `{operation,arguments}`。按操作解析严格类型，成功 `{data:...}`，单项提交受理后 HTTP 202。无批量 JSON-RPC 透传 |
+| POST /_saas/media-crawler/catalog | POST /v1/catalog | 单个 `{operation,arguments}`。按操作解析严格类型，成功 `{data:...}`，面板单项提交受理后 HTTP 202。扩展仅接受以下两个查询 |
+
+**CookieBridge 专用只读命令。** 业务体沿用单个 `{operation,arguments}`。仅接受以下两项。成功响应包含 `correlation_id` 和 `data`。统一使用只读快照的数据库时刻 `as_of`，不回传账号原文、证明或站点材料。站点登录固定为未检测，允许的写操作为空。详见[授权状态与回执](../../ddd/crawler_proxy/domain/0001-credential/credential.md)。
+
+| 操作 | arguments | 成功时的 data |
+|---|---|---|
+| `list_crawl_site_statuses` | `platforms`，限 dy、xhs、ks、bili、wb、tieba、zhihu 中 1 至 7 个不重复站点 | `as_of,items`，按输入顺序逐站返回。只有证实无记录才显示 none |
+| `get_crawl_site_receipt` | `platform` 加 `intent_id` 或 `credential_id` 两个 UUID 之一 | `as_of,receipt,site`，本人、本浏览器和该站点范围内无此回执时统一返回 404 |
 
 工具和面板共用下列操作名、输入与业务校验。MCP 通过 `name/arguments` 传参，发现清单只含允许的工具。面板可见性还需取会话操作、实际策略与本地可用能力的交集。账号管理不提供给模型。
 
@@ -121,6 +129,7 @@ HTTP 200。当前没有可执行的站点授权，`ready` 固定为 false。
 | 操作 | 服务端约束 | 结果 |
 |---|---|---|
 | `list_crawl_capabilities`、`list_crawl_jobs`、`get_crawl_jobs`、`list_crawl_results` | 面板按本人读取。MCP 只允许第一项，即使签名包含其他命令也不能直接调用 | 见 P1 样例 |
+| `list_crawl_site_statuses`、`get_crawl_site_receipt` | 仅限 `bridge=true`，校验操作和原始请求体摘要。站点及引用由服务按本人、本浏览器过滤 | 站点摘要或回执与现状，见[只读命令](#contracts) |
 | `list_crawl_accounts`、`list_crawl_authorizations`、`get_crawl_authorization` | 面板另行批准，按本人及授权 ID 或意图查询。账号列表还校验站点、用途和到期时间 | `items` 或 `authorization`，不含材料和原始账号 |
 | `get_crawl_submission` | 按本人和 `request_key` 查任务，停写期间仍能对账 | `submission` |
 | `revoke_crawl_authorization`、`cancel_crawl_jobs` | 要求 `manage=true` 和对应签名。重复撤销不影响新授权 | 授权摘要含 `stopping`，任务按下标返回状态 |
@@ -129,7 +138,7 @@ HTTP 200。当前没有可执行的站点授权，`ready` 固定为 false。
 
 **当前启动边界。** [服务装配](../../../crawler_proxy/infra.go) 通过 [Verifier](../../../crawler_proxy/biz/workflow/authorize/authorize.go) 接收可信核验实现。当前构建没有经过批准的实现，`execute=true` 时拒绝启动，不能靠环境变量启用模拟证明。默认服务不读写密钥或执行目录。无工作进程或引擎不可用时，能力返回未就绪，查询和回执独立运行。
 
-**授权差异。** 在原意图表上增加待确认的用途与期限两列，用来与证明逐项比对。新意图最长 5 分钟有效，不能越过授权到期时间。旧模式保留原接口，同时排除带意图的授权和带请求键的任务。迁移前数据库仍可读写。
+**授权差异。** 在原意图表上增加待确认的用途与期限两列，用来与证明逐项比对。新意图最长 5 分钟有效，不能越过授权到期时间。旧模式保留原接口，同时排除带意图的授权和带请求键的任务。旧模式可继续使用原数据库。启用扩展查询或升级 Infra 确认程序前，先应用 000007。
 
 **执行和保留。** 单个调度实例持有 PostgreSQL 会话锁，子进程继承私有目录中的文件锁。重启时沿用同一主机和目录，先确认旧进程已退出。Infra 输出在写入前重建白名单字段，只保留经审核的内容摘要和必要的商品观察数值。未知价格保存 null，零价仍为 0。数据库提交确认后清理本次创建的临时目录，未知提交先核对终态，不改用新账号或重新请求站点。查询端再次过滤，商品细节、评论、媒体链接不开放给面板。
 
@@ -137,7 +146,7 @@ HTTP 200。当前没有可执行的站点授权，`ready` 固定为 false。
 
 ## 4. Credential 和逐站授权
 
-对应[凭据模型](../../ddd/crawler_proxy/domain/0001-credential/credential.md)与[授权流程](../../ddd/crawler_proxy/workflow/0004-authorize/authorize.md)。已增加 [000005](../../../crawler_proxy/migrations/000005_account_authorizations.up.sql) 及配对 down 文件。保留 000001–000004 不改，所有新增约束先用旧库样本和空库双向验证。
+对应[凭据模型](../../ddd/crawler_proxy/domain/0001-credential/credential.md)与[授权流程](../../ddd/crawler_proxy/workflow/0004-authorize/authorize.md)。已增加 [000005](../../../crawler_proxy/migrations/000005_account_authorizations.up.sql)、[000007](../../../crawler_proxy/migrations/000007_authorization_confirmed_at.up.sql) 及配对 down 文件。确认时刻由确认事务中的数据库插入语句记录，旧记录不回填。保留 000001–000004 不改，所有新增约束先用旧库样本和空库双向验证。
 
 | 表 | 字段及约束 |
 |---|---|

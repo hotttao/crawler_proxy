@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,13 +25,13 @@ const (
 	catalogPath = "/v1/catalog"
 )
 
-func (f panelFixture) bridgeBearer(t *testing.T, owner, browser, operation string, platforms []string, overrides jwt.MapClaims) string {
+func (f panelFixture) bridgeBearer(t *testing.T, owner, browser, operation, body string, overrides jwt.MapClaims) string {
 	t.Helper()
 	now := time.Now().Unix()
 	g := jwt.MapClaims{
 		"iss": "https://issuer.test", "aud": "service:media-crawler", "sub": owner, "purpose": "service",
 		"source": "bridge", "actor": "control_plane", "workspace_id": "demo", "method": "POST", "path": catalogPath,
-		"browser_id": browser, "binding_version": 1, "platforms": platforms, "operations": []string{operation},
+		"browser_id": browser, "binding_version": 1, "body_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(body))), "operations": []string{operation},
 		"iat": now, "exp": now + 60, "jti": uuid.NewString(), "policy_revision": "p1", "correlation_id": "site-query",
 	}
 	for k, v := range overrides {
@@ -63,13 +64,13 @@ func TestBridgeGrantAndArguments(t *testing.T) {
 	})
 	api := panel.Services{Sites: svc.NewSites(reader), Manage: true, Enrollment: true, Execution: true}
 	off := newServices(t, api)
-	dy := []string{"dy"}
+
 	const list = `{"operation":"list_crawl_site_statuses","arguments":{"platforms":["dy"]}}`
-	off.call(t, "POST", catalogPath, off.bridgeBearer(t, "alice", browser, siteList, dy, nil), list, 403)
+	off.call(t, "POST", catalogPath, off.bridgeBearer(t, "alice", browser, siteList, list, nil), list, 403)
 	api.Bridge = true
 	f := newServices(t, api)
 	token := func(op string, overrides jwt.MapClaims) string {
-		return f.bridgeBearer(t, "alice", browser, op, dy, overrides)
+		return f.bridgeBearer(t, "alice", browser, op, list, overrides)
 	}
 	call := func(auth, body string, want int) string {
 		t.Helper()
@@ -80,7 +81,7 @@ func TestBridgeGrantAndArguments(t *testing.T) {
 	call(f.bearer(t, "alice", "/mcp", siteList), list, 401)
 	for _, change := range []jwt.MapClaims{
 		{"browser_id": nil}, {"browser_id": uuid.Nil.String()}, {"browser_id": "bad"}, {"binding_version": 0}, {"binding_version": -1}, {"binding_version": "1"},
-		{"platforms": nil}, {"platforms": []string{"dy", "dy"}}, {"platforms": []string{"other"}}, {"actor": "agent_gateway"},
+		{"body_sha256": nil}, {"body_sha256": strings.Repeat("a", 63)}, {"body_sha256": strings.Repeat("A", 64)}, {"body_sha256": strings.Repeat("x", 64)}, {"actor": "agent_gateway"},
 		{"session_id": "s"}, {"client_id": "app"}, {"managed_agent": "a"}, {"workspace_id": ""},
 	} {
 		call(token(siteList, change), list, 401)
@@ -93,22 +94,34 @@ func TestBridgeGrantAndArguments(t *testing.T) {
 		f.call(t, method, path, token(siteList, jwt.MapClaims{"path": path, "method": method}), "", 403)
 	}
 	call(token(siteList, jwt.MapClaims{"operations": []string{siteList, siteReceipt}}), list, 403)
-	call(token(siteReceipt, jwt.MapClaims{"platforms": []string{"dy", "xhs"}}), list, 403)
-	call(token(siteReceipt, nil), fmt.Sprintf(`{"operation":%q,"arguments":{"platform":"xhs","intent_id":%q}}`, siteReceipt, uuid.NewString()), 403)
+	call(token(siteReceipt, nil), list, 403)
+	auth := token(siteList, nil)
+	for _, altered := range []string{list + " ", strings.Replace(list, `"dy"`, `"xhs"`, 1), strings.Replace(list, `"dy"`, `"dy","ks"`, 1), "{malformed"} {
+		call(auth, altered, 403)
+	}
+	receipt := fmt.Sprintf(`{"operation":%q,"arguments":{"platform":"dy","intent_id":%q}}`, siteReceipt, uuid.NewString())
+	receiptToken := f.bridgeBearer(t, "alice", browser, siteReceipt, receipt, nil)
+	call(receiptToken, strings.Replace(receipt, "dy", "xhs", 1), 403)
+	call(receiptToken, strings.Replace(receipt, "intent_id", "credential_id", 1), 403)
 	for _, op := range []string{"list_crawl_capabilities", "list_crawl_authorizations", "list_crawl_jobs", "list_crawl_results", "revoke_crawl_authorization", "begin_crawl_authorization", "confirm_crawl_authorization", "submit_crawl_jobs"} {
 		body := fmt.Sprintf(`{"operation":%q,"arguments":{}}`, op)
-		call(token(op, nil), body, 403)
-		call(token(siteList, nil), body, 403)
+		call(f.bridgeBearer(t, "alice", browser, op, body, nil), body, 403)
+		call(f.bridgeBearer(t, "alice", browser, siteList, body, nil), body, 403)
 	}
-	auth := token(siteList, nil)
-	for _, args := range []string{`{}`, `{"platforms":[]}`, `{"platforms":null}`, `{"platforms":["dy","dy"]}`, `{"platforms":["unknown"]}`, `{"platforms":["dy"],"platforms":["dy"]}`, `{"platforms":["dy"],"browser_id":"other"}`, `{"platforms":["dy"],"limit":1}`} {
-		call(auth, fmt.Sprintf(`{"operation":%q,"arguments":%s}`, siteList, args), 422)
+	invalid := func(operation, args string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"operation":%q,"arguments":%s}`, operation, args)
+		call(f.bridgeBearer(t, "alice", browser, operation, body, nil), body, 422)
 	}
-	call(auth, strings.Replace(list, `"dy"`, `"xhs"`, 1), 403)
-	call(f.bridgeBearer(t, "alice", browser, siteList, []string{"xhs", "dy"}, nil), list, 403)
-	call(f.bridgeBearer(t, "alice", browser, siteList, []string{"xhs", "dy"}, nil), strings.Replace(list, `"dy"`, `"dy","ks"`, 1), 403)
+	for _, args := range []string{
+		`{}`, `{"platforms":[]}`, `{"platforms":null}`, `{"platforms":["dy","dy"]}`, `{"platforms":["unknown"]}`,
+		`{"platforms":["dy","ks","xhs","bili","wb","zhihu","tieba","ks"]}`,
+		`{"platforms":["dy"],"platforms":["dy"]}`, `{"platforms":["dy"],"browser_id":"other"}`, `{"platforms":["dy"],"limit":1}`,
+	} {
+		invalid(siteList, args)
+	}
 	for _, args := range []string{`{}`, `{"platform":"dy"}`, `{"platform":"dy","intent_id":"bad"}`, `{"platform":"dy","intent_id":"` + browser + `","credential_id":""}`, `{"platform":"dy","credential_id":"` + browser + `","proof_ref":"private"}`} {
-		call(token(siteReceipt, nil), fmt.Sprintf(`{"operation":%q,"arguments":%s}`, siteReceipt, args), 422)
+		invalid(siteReceipt, args)
 	}
 	if calls != 0 {
 		t.Fatal("unexpected database access")
@@ -131,8 +144,9 @@ func TestBridgePartialObservation(t *testing.T) {
 		return d.SiteSnapshot{AsOf: asOf, History: map[string][]d.Receipt{"xhs": {invalid}}}, nil
 	})
 	f := newServices(t, panel.Services{Bridge: true, Sites: svc.NewSites(reader)})
-	token := f.bridgeBearer(t, "p", uuid.NewString(), siteList, []string{"xhs", "dy"}, nil)
-	raw := f.call(t, "POST", catalogPath, token, `{"operation":"list_crawl_site_statuses","arguments":{"platforms":["dy","xhs"]}}`, 200)
+	const body = `{"operation":"list_crawl_site_statuses","arguments":{"platforms":["dy","xhs"]}}`
+	token := f.bridgeBearer(t, "p", uuid.NewString(), siteList, body, nil)
+	raw := f.call(t, "POST", catalogPath, token, body, 200)
 	var result pb.CatalogResponse
 	if err := json.Unmarshal([]byte(raw), &result); err != nil || result.GetData().GetAsOf() != "2026-12-30T12:00:00.000001Z" || len(result.Data.Items) != 2 {
 		t.Fatal(raw)

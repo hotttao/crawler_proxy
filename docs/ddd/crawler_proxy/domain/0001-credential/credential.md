@@ -13,7 +13,7 @@ related_workflow: [authorize, collect, site-authorization]
 
 ### 做什么
 
-核实所有者范围内的确认意图，管理凭据版本、失效、撤销和可用账号视图。已有授权命令受[部署开关与权限](../../../../spec/0001_crawler_proxy/0006_infra.md#delivery)约束。下文 CookieBridge 定向查询与确认时间为评审目标，当前只读实例未开通。
+核实所有者范围内的确认意图，管理凭据版本、失效、撤销和可用账号视图。已有授权命令受[部署开关与权限](../../../../spec/0001_crawler_proxy/0006_infra.md#delivery)约束。CookieBridge 定向查询默认关闭，启用条件见[只读部署](../../../../../deploy/README.md#infra)。
 
 ### 不做什么
 
@@ -28,7 +28,7 @@ related_workflow: [authorize, collect, site-authorization]
 | 列表与撤销 | 本人元数据和指定引用 | `list_crawl_accounts`、`list_crawl_authorizations`、`revoke_crawl_authorization` |
 | 失效 | 到期或可信失效信号 | [授权流程](../../../../../crawler_proxy/biz/workflow/authorize/authorize.go)的 `Invalidate` 与到期检查 |
 | 执行核验 | 仅向获准的执行任务释放指定材料 | [Authorizations](../../../../../crawler_proxy/biz/service/credential/authorization.go) 的准入与执行核验 |
-| 本浏览器的站点授权状态 | 仅返回签名主体及来源下的指定站点摘要 | 待 IDL 定义，当前面板历史查询不能替代 |
+| 本浏览器的站点授权状态 | 仅返回签名主体及来源下的指定站点摘要 | [Catalog](../../../../../idl/crawler_proxy/infra.proto) 的 `list_crawl_site_statuses` 和 `get_crawl_site_receipt` |
 
 ## 聚合与不变量
 
@@ -45,9 +45,9 @@ related_workflow: [authorize, collect, site-authorization]
 | active | 当前时间早于期限，且账号、用途、所有者和站点都匹配才可用 |
 | invalid / revoked | 终止。分别表示失效和主动停止授权，禁止恢复或改绑 |
 
-### 授权回执与站点授权状态（待评审）
+### 授权回执与站点授权状态
 
-**AuthorizationReceipt 是值对象。** 由已消费意图和该次不可替换的凭据记录给出，包含本次引用、站点、脱敏账号、用途、确认时间和期限。没有独立生命周期。确认事务提交后回执才成立。用户同意、请求发出、T1 登记和站点核验成功都不足以单独证明提交。
+**AuthorizationReceipt 是值对象。** 由已消费意图和该次不可替换的凭据记录给出，包含本次引用、站点、脱敏授权标签、用途、可核实的确认时间和期限。没有独立生命周期。确认事务提交后回执才成立。用户同意、请求发出、T1 登记和站点核验成功都不足以单独证明提交。
 
 **SiteAuthorizationStatus 是读模型。** 同一次读取按可信 Owner、BrowserSource 和站点精确限域，使用同一快照与服务端判断时刻。每个站点保留以下独立信息，不新增“已同步”聚合。
 
@@ -56,7 +56,7 @@ related_workflow: [authorize, collect, site-authorization]
 | 当前许可 | 只认本来源且 `intent_id` 非空的记录。当前 active 未到期才可能有效，按具体用途再判。已到截止时刻立即不可用。revoked 显示已撤销，invalid 显示已失效，无明确成因时不宣称网站登出 |
 | 最近成功授权 | 当前有效引用优先。没有有效引用时取最近可确定的成功记录和当前终态。无历史才是“从未授权”。历史有多条且顺序不可证时返回“无有效授权，最近记录待核实”，不按更新时间或随机 ID 猜测 |
 | 新授权进度 | 未过期的意图只说明已发起。站点确认页面已就绪且能核对账号、用途和期限时才提示“待你确认”。新意图与旧许可可并存，意图到期不改变旧许可 |
-| 本次结果 | 仅在同一所有者、来源和站点内按精确意图裁定。成功回执与现行授权分别返回。查询超时、迟到、丢失或暂未查到都不能断言写入失败 |
+| 本次结果 | 仅在同一所有者、来源和站点内按精确意图或凭据引用裁定。成功回执与现行授权分别返回。查询超时、迟到、丢失或暂未查到都不能断言写入失败 |
 
 ## 领域事件
 
@@ -64,7 +64,7 @@ related_workflow: [authorize, collect, site-authorization]
 
 ## 数据模型
 
-[迁移 000005](../../../../../crawler_proxy/migrations/000005_account_authorizations.up.sql)已包含意图及许可约束。以下仅 `confirmed_at` 为评审候选。新模式使用独立数据库和密钥，无需推断旧账号的授权状态。
+[迁移 000005](../../../../../crawler_proxy/migrations/000005_account_authorizations.up.sql)已包含意图及许可约束。[迁移 000007](../../../../../crawler_proxy/migrations/000007_authorization_confirmed_at.up.sql) 增加可空确认时间。新模式使用独立数据库和密钥，无需推断旧账号的授权状态。
 
 ### `credentials`
 
@@ -77,7 +77,7 @@ related_workflow: [authorize, collect, site-authorization]
 | encrypted_cookie | bytea | 现有受保护的站点访问材料，禁止作为查询字段 |
 | status | text | active、invalid、revoked |
 | updated_at | timestamptz | 最近变更时间，终止授权也会更新 |
-| confirmed_at | timestamptz，可空，候选 | 仅在确认事务内由数据库写入一次，事务提交后可见。旧记录缺失时显示“时间未知” |
+| confirmed_at | timestamptz，可空 | 仅在确认事务内由数据库写入一次，事务提交后可见。旧记录缺失时显示“时间未知” |
 | intent_id | uuid，可空 | 成功确认的意图，支持回执查询 |
 | account_ref | text，可空 | 本次核验的站点账号引用 |
 | purposes | text[]，可空 | 已确认的允许操作，包含是否允许评论采集 |
@@ -111,11 +111,11 @@ related_workflow: [authorize, collect, site-authorization]
 4. **失效。** 到期立即停止使用，不等定时处理完成。只接受指向确切原引用的失效证据，晚到状态不得停用新账号。与主动撤销共用停止流程。
 5. **执行核验。** 受理只核验元数据，执行前重新检查 Owner、指定 ID、平台、用途、账号与期限。失效或用途不符拒绝，不回退到账号池。只有执行适配器可获得本次所需材料，日志、模型、任务参数和结果中均禁止包含。
 
-6. **定向状态查询（待评审）。** 现有 [History](../../../../../crawler_proxy/biz/dal/repo/credential/authorization.go) 按所有者分页，现有 [Receipt](../../../../../crawler_proxy/biz/service/credential/authorization.go) 按所有者和意图读取。扩展专用查询还须在服务端限制浏览器、站点和本次允许的操作。按各站点显式返回可核实的状态或未知，缺项不能推断为未授权。无权访问与不存在的具体回执统一隐藏。仅读取所需元数据，不返回凭据材料、证明、原始账号、其他来源的历史或总数。查询不创建或消费意图，不触发站点访问、同步、续期或任务变更。
+6. **定向状态查询。** Infra 校验用户、浏览器、工作区与本次操作权限，转发原始业务报文。Crawler 入口验签并比对请求体摘要后，再校验站点、意图和凭据引用。[查询服务](../../../../../crawler_proxy/biz/service/credential/site.go) 使用[定向仓储](../../../../../crawler_proxy/biz/dal/repo/credential/site.go)，按本人、签名浏览器和请求内站点过滤，在只读一致快照中查询。按各站点显式返回可核实的状态或未知，缺项不能推断为未授权。无权访问与不存在的具体回执统一隐藏。仅读取所需元数据，不返回凭据材料、证明、原始账号、其他来源的历史或总数。查询不创建或消费意图，不触发站点访问、同步、续期或任务变更。
 
 ## 关联关系
 
 - 依赖的 Domain：无。入口提供已核验主体。
 - 被依赖的 Domain：[crawl_job](../0002-crawl_job/crawl_job.md) 仅保存凭据 ID。
-- 参与的 Workflow：[逐站授权](../../workflow/0004-authorize/authorize.md)、[采集执行](../../workflow/0001-collect/collect.md)、[CookieBridge 站点授权与回执](../../../../../../../github/media_infra/docs/ddd/workflow/0003-site-authorization/site-authorization.md)（待评审）。
+- 参与的 Workflow：[逐站授权](../../workflow/0004-authorize/authorize.md)、[采集执行](../../workflow/0001-collect/collect.md)、[CookieBridge 站点授权与回执](../../../../../../../github/media_infra/docs/ddd/workflow/0003-site-authorization/site-authorization.md)。
 - [术语](../../CONTEXT.md)：Owner、BrowserSource、SiteAccount、AccountAuthorization、AuthorizationReceipt、SiteAuthorizationStatus、Credential。

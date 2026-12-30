@@ -4,6 +4,8 @@ package infragrant
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"regexp"
 	"strings"
@@ -24,6 +26,7 @@ var (
 	ErrUnavailable = errors.New("Infra signing keys unavailable")
 	ErrForbidden   = errors.New("Infra source not authorized for this route")
 	errInvalid     = errors.New("invalid Infra service credential")
+	bodyDigest     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	operationName  = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,127}$`)
 )
 
@@ -35,7 +38,7 @@ type Claims struct {
 	WorkspaceID    string   `json:"workspace_id"`
 	BrowserID      string   `json:"browser_id"`
 	BindingVersion int64    `json:"binding_version"`
-	Platforms      []string `json:"platforms"`
+	BodySHA256     string   `json:"body_sha256"`
 	ManagedAgent   string   `json:"managed_agent"`
 	SessionID      string   `json:"session_id"`
 	ClientID       string   `json:"client_id"`
@@ -142,33 +145,16 @@ func (c *Claims) ValidBridgeScope() bool {
 		return false
 	}
 	browser, err := uuid.Parse(c.BrowserID)
-	if err != nil || len(c.BrowserID) != 36 || browser == uuid.Nil || c.BindingVersion <= 0 || len(c.Platforms) < 1 || len(c.Platforms) > 7 {
-		return false
-	}
-	seen := map[string]bool{}
-	for _, platform := range c.Platforms {
-		switch platform {
-		case "dy", "xhs", "ks", "bili", "wb", "tieba", "zhihu":
-		default:
-			return false
-		}
-		if seen[platform] {
-			return false
-		}
-		seen[platform] = true
-	}
-	return true
+	return err == nil && len(c.BrowserID) == 36 && browser != uuid.Nil && c.BindingVersion > 0 && bodyDigest.MatchString(c.BodySHA256)
+}
+
+// MatchesBody binds a bridge credential to the exact bytes sent by the
+// extension. Decode the application protocol only after this check succeeds.
+func (c *Claims) MatchesBody(body []byte) bool {
+	sum := sha256.Sum256(body)
+	return c.BodySHA256 == hex.EncodeToString(sum[:])
 }
 
 func (c *Claims) BridgeOperation() bool {
-	if len(c.Operations) != 1 {
-		return false
-	}
-	switch c.Operations[0] {
-	case ListSiteStatuses:
-		return true
-	case GetSiteReceipt:
-		return len(c.Platforms) == 1
-	}
-	return false
+	return len(c.Operations) == 1 && (c.Operations[0] == ListSiteStatuses || c.Operations[0] == GetSiteReceipt)
 }

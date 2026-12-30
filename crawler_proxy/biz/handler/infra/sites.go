@@ -3,7 +3,6 @@ package infra
 import (
 	"cmp"
 	"context"
-	"slices"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -27,15 +26,6 @@ func (r *request) readSites(ctx context.Context, c *app.RequestContext, a *pb.Ca
 		}
 		q.IntentID, q.CredentialID = a.GetIntentId(), a.GetCredentialId()
 		q.Platforms = []string{a.GetPlatform()}
-	}
-	if !d.ValidSitePlatforms(q.Platforms) {
-		fail(c, 422, "invalid_request", id)
-		return
-	}
-	// Both lists are unique. Compare sets without changing the display order.
-	if len(q.Platforms) != len(r.claims.Platforms) || slices.ContainsFunc(q.Platforms, func(p string) bool { return !slices.Contains(r.claims.Platforms, p) }) {
-		fail(c, 403, "forbidden", id)
-		return
 	}
 	result, err := r.Sites.Read(ctx, q)
 	if err != nil {

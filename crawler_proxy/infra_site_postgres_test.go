@@ -103,10 +103,11 @@ func TestBridgeSitePostgres(t *testing.T) {
 		api, _ := services(conn, false, nil, nil, nil)
 		api.Bridge = true
 		f := newServices(t, api)
-		invoke := func(op string, sites []string, args string, status int) *pb.CatalogData {
+		invoke := func(op string, args string, status int) *pb.CatalogData {
 			t.Helper()
-			token := f.bridgeBearer(t, "p", browser, op, sites, nil)
-			raw := f.call(t, "POST", catalogPath, token, fmt.Sprintf(`{"operation":%q,"arguments":%s}`, op, args), status)
+			body := fmt.Sprintf(`{"operation":%q,"arguments":%s}`, op, args)
+			token := f.bridgeBearer(t, "p", browser, op, body, nil)
+			raw := f.call(t, "POST", catalogPath, token, body, status)
 			for _, private := range []string{"private-", browser, other, foreign, elsewhere, legacy, "account_ref", "cookie", "proof_ref", "browser_id", "stopping"} {
 				if strings.Contains(raw, private) {
 					t.Fatalf("private field: %s", raw)
@@ -130,8 +131,8 @@ func TestBridgeSitePostgres(t *testing.T) {
 			}
 			return response.Data
 		}
-		sites := []string{"dy", "ks", "xhs", "wb", "tieba", "bili", "zhihu"}
-		data := invoke(siteList, sites, `{"platforms":["ks","dy","xhs","wb","bili","zhihu","tieba"]}`, 200)
+
+		data := invoke(siteList, `{"platforms":["ks","dy","xhs","wb","bili","zhihu","tieba"]}`, 200)
 		if len(data.Items) != 7 {
 			t.Fatal(data)
 		}
@@ -154,11 +155,11 @@ func TestBridgeSitePostgres(t *testing.T) {
 			t.Fatal(data)
 		}
 		for _, ref := range []string{foreign, elsewhere, legacy, old, uuid.NewString()} {
-			invoke(siteReceipt, []string{"dy"}, fmt.Sprintf(`{"platform":"dy","credential_id":%q}`, ref), 404)
+			invoke(siteReceipt, fmt.Sprintf(`{"platform":"dy","credential_id":%q}`, ref), 404)
 		}
-		invoke(siteReceipt, []string{"ks"}, fmt.Sprintf(`{"platform":"ks","credential_id":%q}`, legacy), 404)
+		invoke(siteReceipt, fmt.Sprintf(`{"platform":"ks","credential_id":%q}`, legacy), 404)
 		for key, id := range map[string]string{"intent_id": intent, "credential_id": revoked} {
-			result := invoke(siteReceipt, []string{"dy"}, fmt.Sprintf(`{"platform":"dy",%q:%q}`, key, id), 200)
+			result := invoke(siteReceipt, fmt.Sprintf(`{"platform":"dy",%q:%q}`, key, id), 200)
 			if result.Receipt.Status != "revoked" || result.Receipt.ConfirmedAt != past.Format(time.RFC3339) || result.Receipt.CredentialId != revoked || result.Site.Current.GetCredentialId() != current {
 				t.Fatal(result)
 			}

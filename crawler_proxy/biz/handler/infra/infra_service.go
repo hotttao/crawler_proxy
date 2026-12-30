@@ -39,6 +39,10 @@ func Catalog(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
+	if r.claims.Source == "bridge" && !r.claims.MatchesBody(body) {
+		fail(c, 403, "forbidden", id)
+		return
+	}
 	op, raw, decoded := envelope(body)
 	if !decoded {
 		fail(c, 422, "invalid_request", id)
