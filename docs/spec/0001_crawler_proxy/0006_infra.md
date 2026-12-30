@@ -1,6 +1,6 @@
 # Media Crawler 接入 Infra 的实现规格
 
-2026-12-31 · [ServiceSpec v2 接入评审](#service-v2) · [实际交付范围](#delivery) · [18000 只读发布](../../plan/0001_crawler_proxy/0004_infra.md#local-release) · [开发计划](../../plan/0001_crawler_proxy/0004_infra.md) · [领域边界](../../ddd/crawler_proxy/BOUNDARY.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md)
+2026-12-31 · [ServiceSpec v2 接入](#service-v2) · [实际交付范围](#delivery) · [18000 只读发布](../../plan/0001_crawler_proxy/0004_infra.md#local-release) · [开发计划](../../plan/0001_crawler_proxy/0004_infra.md) · [领域边界](../../ddd/crawler_proxy/BOUNDARY.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md)
 
 用户在浏览器 A 确认抖音甲的详情采集权限，提交任务 J。A 后来登录丁，J 只能继续按甲的原授权执行或停止。不得替换为丁、同一人的其他浏览器账号或另一用户的授权。调用者只看到获准的结果和账号摘要。
 
@@ -190,15 +190,15 @@ HTTP 200。当前没有可执行的站点授权，`ready` 固定为 false。
 
 <a id="service-v2"></a>
 
-## 6. ServiceSpec v2 只读接入评审
+## 6. ServiceSpec v2 只读接入
 
-**2026-12-31 · 待实施。** [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md#crawler-v2) · [发布与三种调用时序](../../ddd/crawler_proxy/workflow/0005-infra-access/infra-access.md) · [接入标准](../../../../../github/media_infra/docs/interface/service_spec.md)
+**2026-12-31 · 已实现并通过两套隔离验收。** [发布说明](../../../deploy/0001_platform/README.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md#crawler-v2) · [发布与三种调用时序](../../ddd/crawler_proxy/workflow/0005-infra-access/infra-access.md) · [接入标准](../../../../../github/media_infra/docs/interface/service_spec.md)
 
-保留一个公共服务 `media-crawler` 和两个业务领域。沿用提供者 `crawler-provider`。注册、审批、版本、插件分发和网络许可由现有平台管理。服务端绑定固定签发者及 JWKS，仅接收定向服务凭据。[现有发布工具](../../../deploy/0001_platform/register.py)与两份部署 YAML 仍走 v1，下文为目标输入，不表示已迁入或已开启扩展查询。
+保留一个公共服务 `media-crawler` 和两个业务领域。沿用提供者 `crawler-provider`。注册、审批、版本、插件分发和网络许可由现有平台管理。服务端绑定固定签发者及 JWKS，仅接收定向服务凭据。[v2 制品准备](../../../deploy/0001_platform/prepare.py)离线生成完整声明和单文件脚本。线上使用 Infra 原生 CLI 或 SDK。保留[旧版工具](../../../deploy/0001_platform/register.py)仅供 v1 基线和迁移测试。现有 18000 实例尚未在此次交付中切换。
 
 ### 提供者要交付的完整声明
 
-展示用来源须替换成目标环境实际可达的独立来源。原有面板和工作区迁入时沿用原地址、参数、面板和制品。以下是三个入口都已具备条件时的单份声明。若现网只有 MCP 和面板且扩展尚未准备好，首次仅省略最后一个 `source: bridge` 条目及其所属字段，随后重新提交包含全部入口的完整声明。
+[实际模板](../../../deploy/0001_platform/service-v2.yaml)以 YAML 的 JSON 子集保存。下方用相同语义的块格式展示。来源须替换成目标环境实际可达的独立来源。原有面板和工作区迁入时沿用原地址、参数、面板和制品。以下是三个入口都已具备条件时的单份声明。若现网只有 MCP 和面板且扩展尚未准备好，首次仅省略最后一个 `source: bridge` 条目及其所属字段，随后重新提交包含全部入口的完整声明。
 
 ```yaml
 apiVersion: nap.service/v2
@@ -250,7 +250,7 @@ access:
 
 ### 启用扩展的独立条件
 
-[18000 旧记录](../../plan/0001_crawler_proxy/0004_infra.md#local-release)只证明当时的任务和结果表可读。当时的库版本为 6。启用前核实当前库，应用 [000007](../../../crawler_proxy/migrations/000007_authorization_confirmed_at.up.sql)，按[列权限说明](../../../deploy/README.md#infra)只向只读角色增加状态查询所需的元数据列，并在采集服务启用 `CRAWLER_INFRA_BRIDGE`。历史记录缺少确认时刻要保持未知。不得授权读取原始账号、密文或写库。先确认实际可用，再发布 Bridge 行并授权。
+[18000 旧记录](../../plan/0001_crawler_proxy/0004_infra.md#local-release)只证明当时的任务和结果表可读。当时的库版本为 6。启用前核实当前库，应用 [000007](../../../crawler_proxy/migrations/000007_authorization_confirmed_at.up.sql)，按[列权限说明](../../../deploy/README.md#infra)使用 [reader.sql](../../../deploy/0001_platform/reader.sql) 只向只读角色增加状态查询所需的元数据列，并在采集服务启用 `CRAWLER_INFRA_BRIDGE`。历史记录缺少确认时刻要保持未知。不得授权读取原始账号、密文或写库。先确认实际可用，再发布 Bridge 行并授权。
 
 `CRAWLER_INFRA_MANAGE`、`CRAWLER_INFRA_EXECUTE` 保持关闭。[当前启动程序](../../../crawler_proxy/main.go)没有传入受信站点核验方，[服务装配](../../../crawler_proxy/infra.go)拒绝在此前提下启动真实执行。不得以平台登录、查询成功或一次历史回执代替站点同意。独立 App、站点写入、任务提交、取消、工作区删除钩子均不在本次声明内。
 
@@ -258,8 +258,8 @@ access:
 
 - 选择一份声明按来源隔离。单独给扩展再建服务会重复配置工作区和归属。所有入口共用管理基址和面板可用性约束，撤权优先针对具体操作。服务停用独立于站点许可。
 - 以 Infra `6f476dd6`、Crawler `3533f36` 和最新接入文档核对。临时测试调用通用 CLI 的本地制品准备、服务端解析及 Identity 的在线授权计算。原只读范围生成 14 条规则，加入两项 Bridge 查询后为 16 条，其中一个来源、两个网络目标、一个插件、十二项操作。此处为声明展开数，`missing` 取决于现有批准。
-- 本地 `media-crawler-web@1.0.0` 脚本 SHA-256 为 `8c0b918258e88c9d491d5bf233e41658fb310cf59a78af999453022aef943546`，与旧发布记录一致。仍须现场核对启用状态、归属、已安装字节和网络地址。未用此声明提交平台。
-- 迁入验收应覆盖共享工作区两人隔离、同人两份浏览器隔离、跨来源拒绝、撤销一项查询仍可调用其他入口、面板停用对扩展准入的影响、旧候选与旧授权不能恢复权限。若实际环境已具备两项扩展查询，迁入应保留并分别验收。旧文件和脚本只作为未迁入环境的基线。
+- 本地 `media-crawler-web@1.0.0` 脚本 SHA-256 为 `8c0b918258e88c9d491d5bf233e41658fb310cf59a78af999453022aef943546`，与旧发布记录一致。仍须现场核对启用状态、归属、已安装字节和网络地址。
+- [隔离验收](../../plan/0001_crawler_proxy/0004_infra.md#service-v2)已覆盖无文件首次登记、旧目录等价迁入、共享工作区两人隔离、同人两份浏览器隔离、跨来源拒绝、撤销一项查询仍可调用其他入口、面板停用对扩展准入的影响和旧回执不能恢复权限。若实际环境已具备两项扩展查询，迁入应保留并分别验收。旧文件和脚本只作为未迁入环境的基线。
 
 ### 历史基线 · v1 文件模式
 

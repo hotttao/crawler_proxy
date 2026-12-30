@@ -12,13 +12,13 @@ API 地址为 http://127.0.0.1:8020，Go 服务不提供管理页面。独立管
 
 ## Infra 只读部署
 
-使用 [infra.yaml](../crawler_proxy/conf/infra.yaml)，默认监听 `127.0.0.1:8023`。先在专用 PostgreSQL 库使用迁移工具按顺序应用 [000001 至 000007](../crawler_proxy/migrations/)。运行账户只需连接数据库、使用目标 schema 和对 `jobs`、`job_results` 的 SELECT 权限。不要复用 local 或 media_agent 的数据库、密钥或任务目录。每个数据库只接受同一签发者的用户标识。程序检查配置完整性，资源之间的隔离由部署方确认。
+使用 [infra.yaml](../crawler_proxy/conf/infra.yaml)，默认监听 `127.0.0.1:8023`。先在专用 PostgreSQL 库使用迁移工具按顺序应用 [000001 至 000007](../crawler_proxy/migrations/)。默认面板运行账户只需连接数据库、使用目标 schema 和对 `jobs`、`job_results` 的 SELECT 权限。不要复用 local 或 media_agent 的数据库、密钥或任务目录。每个数据库只接受同一签发者的用户标识。程序检查配置完整性，资源之间的隔离由部署方确认。
 
 由运行环境注入以下配置，避免把生产值写入文件。
 
 | 变量 | 约定 |
 |---|---|
-| `CRAWLER_INFRA_ISSUER` | 与签名中的 `iss` 完全相同 |
+| `CRAWLER_INFRA_ISSUER` | 与签名中的 `iss` 完全相同。按 Infra 部署核实，文件策略指定签发者时取该值，否则取平台的 `WEB_PUBLIC_URL` |
 | `CRAWLER_INFRA_JWKS_URL` | 固定公钥集 URL。两项身份配置均要求 HTTPS，本机测试可用回环地址的 HTTP |
 | `DATABASE_URL` | 专用库的只读连接串 |
 | `COOKIE_KEY_FILE`、`CRAWLER_DATA` | 预留独立密钥文件和任务目录路径。只读模式不读写这两项资源 |
@@ -26,9 +26,15 @@ API 地址为 http://127.0.0.1:8020，Go 服务不提供管理页面。独立管
 | `CRAWLER_INFRA_MANAGE` | 默认 false。显式启用后处理到期记录，并允许另行签名授权的撤销、取消命令 |
 | `CRAWLER_INFRA_EXECUTE` | 默认 false。要求管理模式和受信任的站点核验方。当前发行版没有接通核验方，设为 true 时启动会报错 |
 
-上述只读权限针对随附的[面板策略](0001_platform/policy-panel.json)。如另行批准授权查询，按需授予 `credentials` 元数据的读权限。管理模式另需 `account_authorizations`、`credentials` 和 `jobs` 的读、锁行和更新权限。勿对生产库执行 down。关闭执行前先停写、停止领取并核实在途任务，回退时保留授权和请求键。
+上述只读权限针对 [ServiceSpec v2](0001_platform/README.md) 默认面板。如另行批准授权查询，按需授予 `credentials` 元数据的读权限。管理模式另需 `account_authorizations`、`credentials` 和 `jobs` 的读、锁行和更新权限。勿对生产库执行 down。关闭执行前先停写、停止领取并核实在途任务，回退时保留授权和请求键。
 
-启用 CookieBridge 只读查询前，先应用 000007，再按以下示例为专用只读角色补充列权限。将 `crawler_reader` 替换为实际只读角色。无需读取原始账号、密文或申请写入权限。
+使用已创建且无其他授权或角色继承的数据库登录角色。下例由专库的表所有者执行，将 psql 连接指向正确的 Crawler 专库，`crawler_reader` 替换为实际角色。使用 [reader.sql](0001_platform/reader.sql) 为默认面板授权时省略 `-v bridge=true`。启用扩展前先应用 000007，再加该参数补充元数据列。脚本只增加权限，省略该参数不会撤销以前的授权。
+
+```bash
+psql -X -1 -v ON_ERROR_STOP=1 -v reader=crawler_reader -v bridge=true -f deploy/0001_platform/reader.sql
+```
+
+扩展新增的列权限如下。无需读取账号原文、站点密文或申请写入权限。
 
 ```sql
 GRANT SELECT (owner_id, device_id, platform, id, intent_id, status, purposes, expires_at, confirmed_at)
@@ -48,7 +54,7 @@ cd crawler_proxy
 go run . -config conf/infra.yaml
 ```
 
-[工作区接入](0001_platform/README.md)提供 MCP、面板和策略声明及隔离验收脚本。`GET /health` 只报告进程存活。面板调用 `GET /v1/me` 和 `POST /v1/catalog` 要求平台对具体方法、路径和操作签发的面板凭据，见[请求示例](../docs/spec/0001_crawler_proxy/0006_infra.md#p1)。不会自动迁移、恢复运行中任务、启动 Python 或连接站点。下文的扩展上传和采集步骤只适用于原部署。
+[工作区接入](0001_platform/README.md)提供 MCP、面板和可选的扩展只读声明及隔离验收脚本。`GET /health` 只报告进程存活。面板调用 `GET /v1/me` 和 `POST /v1/catalog` 要求平台对具体方法、路径和操作签发的面板凭据，见[请求示例](../docs/spec/0001_crawler_proxy/0006_infra.md#p1)。不会自动迁移、恢复运行中任务、启动 Python 或连接站点。下文的扩展上传和采集步骤只适用于原部署。
 
 ## 浏览器扩展
 

@@ -2,7 +2,7 @@
 
 | 服务 | 当前规格 | 状态 | 计划 |
 |---|---|---|---|
-| crawler_proxy | [Infra 接入、账号授权与任务执行](0001_crawler_proxy/0006_infra.md) | 2026-12-31 [v2 只读接入设计](0001_crawler_proxy/0006_infra.md#service-v2)待实施。18000 既有发布记录对应 v1，写流程仅使用合成授权验证 | [分阶段开发与验收](../plan/0001_crawler_proxy/0004_infra.md) |
+| crawler_proxy | [Infra 接入、账号授权与任务执行](0001_crawler_proxy/0006_infra.md) | 2026-12-31 [v2 只读接入](0001_crawler_proxy/0006_infra.md#service-v2)已通过首次发布和存量迁入隔离验收。18000 既有发布记录对应 v1，写流程仅使用合成授权验证 | [分阶段开发与验收](../plan/0001_crawler_proxy/0004_infra.md) |
 
 [领域边界](../ddd/crawler_proxy/BOUNDARY.md) · [计划索引](../plan/README.md)
 

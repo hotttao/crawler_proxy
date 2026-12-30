@@ -1,63 +1,78 @@
-# Media Crawler 工作区接入
+# Media Crawler 接入 ServiceSpec v2
 
-日常发布选择**工具和只读面板**。两个声明共用一个公共服务 ID `media-crawler`，工作区只有一个开关。每次提交完整替换目录，**仅工具版会移除面板和管理 API 地址**，用于预验或回退。两个策略模板初始均停用。
+使用一个公共目录项 `media-crawler`。发布者准备一份完整声明，使用 Infra 的通用 CLI 或 [Go SDK](../../../../github/media_infra/pkg/server-sdk/service.go) 预览、提交、查询或撤回。运行时不需要发布密钥。平台侧遵循 [ServiceSpec 接入标准](../../../../github/media_infra/docs/interface/service_spec.md)。
 
-| 用途 | 声明 | 策略 | 开放范围 |
-|---|---|---|---|
-| 正常发布 | [service-panel.yaml](service-panel.yaml) | [policy-panel.json](policy-panel.json) | Agent 发现采集能力，面板按当前浏览者读取身份、任务、结果和能力 |
-| 仅工具 | [service.yaml](service.yaml) | [policy.json](policy.json) | 仅 Agent 发现采集能力 |
+| 入口 | 代表谁 | 本次开放范围 |
+|---|---|---|
+| Agent MCP | 工作区所有者 | 仅 `list_crawl_capabilities`，用于发现能力。`ready=false` 是执行器关闭时的正常结果 |
+| Infra Web 面板 | 当前浏览者 | 身份和功能提示、公开能力、本人任务、详情及结果 |
+| 可选 CookieBridge | 已配对用户及该浏览器 | 站点授权状态与指定回执，不能上传 Cookie、确认授权或启动采集 |
 
-Agent 只可用 `list_crawl_capabilities`。共享工作区的 Agent 代表工作区所有者，不能读取个人任务或执行采集。面板通过同源会话和 `X-Workspace-ID` 请求 `/_saas/media-crawler/me` 与 `/_saas/media-crawler/catalog`，分别读取权限和执行获准查询。用户切换后按新的浏览者授权。首版仅面向普通工作区，不配置应用私有 MCP、`identify_caller`、远端 OAuth、账号同步、写入或删除钩子。
+## 1. 核对目标
 
-## 构建和离线校验
+- **部署方**按[只读部署](../README.md#infra)配置固定签发者、JWKS 和独立数据库。服务应提供 `POST /mcp`、`GET /v1/me`、`POST /v1/catalog`。本机容器通过[回环服务与 Docker 网桥](LOCAL.md)访问。不要把用户登录凭据或发布密钥传给面板。
+- **管理员**在平台管理后台的「服务」中核对或登记提供者 `crawler-provider` 和原 ID `media-crawler`。只把专用 `SERVICE_CREDENTIAL` 注入发布任务。使用已有登记时不要另建 ID。已支持 v2 的 Infra 无需为 Crawler 改文件、重启或发放插件上传令牌。
+- **已有服务迁入**先盘点原目录、实际授权、当前有效的工作区绑定和已启用面板。保持 MCP 地址、参数、管理基址、面板及钩子一致。本模板适用于没有额外参数或钩子的原版 Crawler。旧插件转为服务独占时，须仅归属此面板，ID、版本、加载方式和脚本实际字节均一致。缺少原件或目标不同先查明差异，不能改地址或覆盖旧脚本来迁入。
 
-从仓库根目录执行。准备 Python 3.11+、Node 24、Yarn 1，以及从 Infra 仓库根目录用 `go build -o ./infra ./control_plane/cmd/infra` 构建的 CLI。将可信的 `infra` 放入 PATH，或将 `INFRA_CLI` 设为可执行文件的绝对路径。新环境先执行 `yarn --cwd ui_crawler install --frozen-lockfile`。
+## 2. 准备单份制品
+
+在本仓库根目录使用 Python 3.11+、Node 24、Yarn 1。首次构建用 `yarn --cwd ui_crawler install --frozen-lockfile` 安装依赖。将 `CRAWLER_ORIGIN` 设为平台到采集服务的实际来源，不含路径、凭据和查询串。服务通常使用 HTTPS，本地回环允许 HTTP，开发网桥仅支持私网 IPv4 的 HTTP 8023 端口。
 
 ```bash
-npm --prefix ui_crawler test
-npm --prefix ui_crawler run dep-check
 npm --prefix ui_crawler run build:plugin
+export RELEASE_DIR="$PWD/crawler-release"
+python3 -IB deploy/0001_platform/prepare.py \
+  --service-origin "${CRAWLER_ORIGIN:?}" --version 1.0.0 --release-dir "$RELEASE_DIR"
+(cd "$RELEASE_DIR" && sha256sum -c SHA256SUMS)
+```
+
+[prepare.py](prepare.py) 从 [service-v2.yaml](service-v2.yaml) 读取 YAML 的 JSON 子集，用标准库离线生成 `service.yaml`、`dist/media-crawler.js` 和 `SHA256SUMS`。仅创建新目录，不联网，不读取平台凭据。插件版本是面板版本，脚本字节改变须换版。把目录连同源代码版本一起留存，发布时使用同一份制品。
+
+- 默认保留 MCP 和面板。首次等价迁入旧的只读面板用此组合。一个来源、两个网络用途、一个插件和十项操作，共 14 条声明规则。
+- 在准备命令中追加 `--bridge` 增加两项扩展查询，共 16 条。须先完成 Crawler 数据库迁移 000007、[列授权](reader.sql)和 `CRAWLER_INFRA_BRIDGE=true`。若已有扩展查询，迁入和后续更新都要保留该参数。已具备条件的全新环境可以直接发布此版。
+- 面板的 `GET /v1/me` 同时声明 `session.read` 与四项界面提示。`POST /v1/catalog` 按本次获批操作独立执行。批准面板不会批准同路径的扩展请求。
+
+## 3. 用 Infra 原生 CLI 发布
+
+从 Infra 仓库根目录执行 `go build -o ./infra ./control_plane/cmd/infra`，将结果加入 PATH。设置 `PLATFORM_URL` 指向目标平台入口，发布任务由密钥管理注入 `SERVICE_CREDENTIAL`。以下命令从已审核的归档目录执行。
+
+```bash
+cd "${RELEASE_DIR:?}"
+sha256sum -c SHA256SUMS
+infra service status --id media-crawler
+infra service preview -f service.yaml
+```
+
+**预览会联系平台，不会发布。** 记录 `result.digest`，检查 `migration`、`missing`、`removed`、`affected_bindings` 和 `confirm_digest`。`missing` 仅列出缺少的批准。下面的提交适用于无待替换候选、无影响确认的情况。新建或 v1 首次迁入时 `BASE_VERSION=0`，已有 v2 用 `current.version`。`REQUEST_ID` 使用本次交付的唯一标识。
+
+```bash
+sha256sum -c SHA256SUMS &&
+  infra service submit -f service.yaml --base-version "${BASE_VERSION:?}" --request-id "${REQUEST_ID:?}"
+infra service status --id media-crawler
+```
+
+| 状态 | 处理 |
+|---|---|
+| `pending` 或 `migration=true` | 管理员按版本和摘要核实发布来源、两个网络目标、各来源操作、面板版本和脚本摘要。HTTP 或私网分别核准 MCP 和管理 API 的连接许可。迁入即使没有缺口也要人工确认 |
+| 预览有 `confirm_digest` | 核对删除项和受影响绑定，确认后提交时携带 `--confirm-digest`。数量为零也要核对。确认过期时重新预览，使用新请求 ID 和 `--replace-version` 指明被替换候选 |
+| 超时或重试 | 先查状态。原样重试保留请求 ID、文件、基准及全部参数。旧回执不能证明仍在运行该版。要取消候选，用 `infra service withdraw --id media-crawler --version N --digest HEX`，传待审版本和摘要 |
+| `current` 与预览的目标摘要一致 | 核对实际版本、目录和插件，再从原工作区和新会话验证。CLI 退出成功不能代替此检查 |
+
+## 4. 验收、收权和恢复
+
+1. 用有权的平台用户核对 `/api/mcp-catalog` 与 `/api/plugins`。面板 `media-crawler` 应由 `media-crawler-web` 唯一提供。按清单原样读取 `bundleUrl`，比对归档脚本摘要。首次发布后由普通工作区所有者在 MCP 设置选择 Media Crawler。迁入不改写原工作区，换址后须显式重绑。
+2. Agent 只能查询公开能力。面板使用当前会话、同源请求和 `X-Workspace-ID`。共享工作区内切换账号，列表、详情和结果均须属于当前浏览者。扩展通过平台工作区选择与持钥证明访问，站点回执只属于当前用户与浏览器。
+3. 只关闭扩展时撤回两项 Bridge 查询，不移除共享管理网络。声明仍选用面板时，禁用插件会影响扩展工作区准入。调整已声明范围内的授权可直接在管理后台操作，新增来源、路径或操作需重新发布。撤权限制新签发，已签凭据最长仍可用 60 秒。
+4. 回退时对留存的可信原件重新预览，以当前版本为基准完整提交。保持其他服务配置。已迁入的服务不使用旧版目录 PUT、`--spec-only` 或两步上传。未迁入的历史操作单列于 [v1 说明](V1.md)。
+
+## 隔离验收
+
+在 Linux 上准备 Go、OpenSSL、Python 3.11+、Node、`sha256sum`、Docker 本地镜像 `postgres:16-alpine` 和 `traefik:v3.1`，先构建上面的面板。脚本复用同级 Infra 的测试装配，路径不同可指定 `MEDIA_INFRA_DIR`。只使用一次性数据库、临时回环端口、自签测试证书和合成数据，退出时关闭临时进程和容器。无需平台账号或真实站点材料。
+
+```bash
 python3 -IB -m unittest discover -s deploy/0001_platform -p 'test_*.py'
+python3 -IBu deploy/0001_platform/accept_v2.py --fresh
+python3 -IBu deploy/0001_platform/accept_v2.py
 ```
 
-插件采用独立 Vite 入口，复用宿主 React、ReactDOM 和 JSX Runtime。构建检查单文件注册结果并输出 SHA-256。[register.py](register.py) 只读取构建产物。将 `CRAWLER_ORIGIN` 设为已核准的服务来源，不带路径、凭据或查询串。下例使用回环地址，仅供离线验证。
-
-```bash
-export CRAWLER_ORIGIN=http://127.0.0.1:8023
-export PLATFORM_URL=http://127.0.0.1:18000
-python3 -IB deploy/0001_platform/register.py --service-origin "$CRAWLER_ORIGIN"
-python3 -IB deploy/0001_platform/register.py --service-origin "$CRAWLER_ORIGIN" \
-  --plugin --version 1.0.0 --release-dir ./crawler-1.0.0
-(cd ./crawler-1.0.0 && sha256sum -c SHA256SUMS)
-```
-
-两条命令都调用 `infra service apply --dry-run`，不联系平台，也不传令牌。第一条只预览工具，无需插件。第二条预览完整声明，成功回执应含 `stage=dry-run` 和 `plugin.state=preview`。省略 `--release-dir` 时自动清理临时文件。指定时只创建新目录，保留 `service.yaml`、`SHA256SUMS` 和面板版的 `dist/media-crawler.js`。声明固定插件 ID `media-crawler-web`、面板 ID `media-crawler`，记录版本和脚本 SHA-256。将通过预检的目录连同源码提交号和审核后的运行策略归档。脚本或插件元数据有变化时使用新版本。
-
-平台和服务使用 HTTPS，本机回环允许 HTTP。服务还可使用下述 Docker 私网 IPv4 地址的 HTTP 8023 端口。拒绝模板里的示例域名。平台来源可用 `--platform-url` 指定，优先于 `PLATFORM_URL`，预览时可省略。只有明确指定 `--apply` 才会使用当前构建发布。若审核和发布分开执行，应按下文直接发布留存原件。
-
-## 本机 Docker 网桥
-
-先按[只读部署](../README.md#infra)准备独立库并启动后端，保持 `127.0.0.1:8023`、`CRAWLER_INFRA_MANAGE=false` 和 `CRAWLER_INFRA_EXECUTE=false`。容器内的回环地址指向容器自身。按[网桥操作说明](LOCAL.md)确认实际网关，使用 [local.py](local.py) 预览和转发。本机平台固定为 `http://127.0.0.1:18000`，网桥只转发 `POST /mcp`、`GET /v1/me` 和 `POST /v1/catalog`。
-
-## 临时平台验收
-
-安装 Go、Docker、OpenSSL、Python 3、Playwright Chromium，准备 Infra 仓库的 `web/dist` 和上面的插件构建产物。运行前确认 Docker 指向本机测试引擎，具备 `postgres:16-alpine`。可通过 `MEDIA_INFRA_DIR` 指定 Infra 工作树。
-
-```bash
-MEDIA_INFRA_DIR=/path/to/media_infra python3 -IBu deploy/0001_platform/accept.py
-```
-
-脚本复用 Infra 的 `0041_service_publication.py` 测试装配，临时启动独立 PostgreSQL 和回环端口上的平台进程，构建并启动当前代理。可设 `CRAWLER_PROXY_BIN` 为已审核测试二进制的绝对路径。仅在临时库迁移并写合成任务。一次性测试身份验证工具、面板懒加载、共享工作区切换用户、目录补交与停用。退出时关闭进程并移除临时容器。该测试不接触媒体站点，也不验证真实账号授权。
-
-## 发布和回退
-
-1. **预留并停用。** 按[只读部署](../README.md#infra)配置独立数据库、固定签发者与 JWKS。管理员在 `PUBLICATION_GRANTS_FILE` 追加 `crawler-provider`、`media-crawler`、实际来源及授权修订号。向 `INTERNAL_SERVICE_IDS` 追加 `media-crawler`，把对应策略中的服务项合并到 `SERVICE_POLICY_FILE`，保留其他服务和既有签发者。替换样例来源，核对 `/mcp` 和 `/v1`，保持 `enabled=false`，检查容器内生效的配置。运行策略变更时更新修订号。内部发现应返回 `oauth_required=false`。
-2. **按服务串行发布。** 审核实际目标、完整声明和脚本。受控任务注入目标 `PLATFORM_URL` 与限时 `REGISTRATION_TOKEN`，仅安装时由管理员另行注入 `PLUGIN_ADMIN_TOKEN`。把 `RELEASE_DIR` 设为该目标的已审目录，核对摘要后发布原件。保留回执中的 `stage`、`correlation_id`、插件版本、摘要和目录变化，不记录令牌。
-
-   ```bash
-   (cd "${RELEASE_DIR:?}" && sha256sum -c SHA256SUMS && "${INFRA_CLI:-infra}" service apply -f service.yaml)
-   ```
-
-3. **回读后启用。** 从 `/api/mcp-catalog` 核对服务、说明与完整地址。从 `/api/plugins` 核对已启用版本、唯一面板归属和下载字节摘要。确认后开启策略，仅绑定一个普通工作区，配置键为 `media-crawler`，URL 须完整匹配且未停用。确认 Agent 提示词中说明仅出现一次，工具仅有能力查询。未启用执行器时允许 `ready=false` 和空列表。验证面板本人读取、跨用户拒绝、关闭绑定或撤权后重载配置时说明消失，确认已有 Workflow 仍可用。
-4. **只补交目录。** 若上传成功但目录失败，或结果未知，先读回安装和目录状态。确认版本及摘要符合审核记录后，只传注册令牌，对上面的原件发布命令追加 `--spec-only`。使用 `register.py` 时须同时保留 `--plugin --version` 和原构建，实际补交加 `--apply --spec-only`。不要盲目重传或自动删除插件。
-5. **回退。** 先停用运行策略并解除新绑定，保留内部服务预留项。已签令牌可能继续有效 60 秒，紧急停用同时关闭服务入口。仅回退面板时，按需禁用插件，提交已审核的仅工具版并切换到相应策略。若恢复旧脚本，确认后端兼容后用留存可信制品和新版本重新发布。刷新已打开页面，复验后仅恢复获准能力，保留任务、授权及幂等数据。
+第一套从空目录直接发布 16 条规则，无旧策略和手工私网名单。第二套先装原版只读面板，迁入 14 条后再批准两项扩展查询。两套都验证真实平台请求、只读数据库角色、浏览器证明、回执范围和独立收权。原版 Chromium 页面回归另用 `accept.py`，需要构建 Infra `web/dist` 并安装 Playwright Chromium。

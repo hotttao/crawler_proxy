@@ -16,13 +16,30 @@ python3 -IB deploy/0001_platform/local.py serve --gateway 172.20.0.1/16
 |---|---|
 | `POST /mcp` | Agent 查询采集能力 |
 | `GET /v1/me` | 面板读取当前浏览者身份和操作权限 |
-| `POST /v1/catalog` | 面板查询能力、本人任务和结果 |
+| `POST /v1/catalog` | 面板查询能力、本人任务和结果，扩展另凭已签名的作用域查询站点摘要和回执 |
 
 来源 IP 必须属于指定子网，Host 必须等于网关地址和端口。拒绝带 Origin、查询串、路径别名、分块或压缩请求，不转发 OAuth、旧凭据接口或健康检查。仅转发 Authorization、Content-Type、Accept 和 Mcp-Protocol-Version。请求和响应各限 1 MiB。Go 服务仍逐次核验签名、来源、操作和资源归属。
 
-## 预览和发布
+## ServiceSpec v2 预览和发布
 
-按[工作区接入说明](README.md)构建插件。将 `infra` 放入 PATH 或用 `INFRA_CLI` 指定可执行文件。预览通过同目录的 [register.py](register.py) 调用 CLI 离线校验。它不读取平台状态，不向子进程传递发布令牌。归档目录必须尚不存在。
+使用上面核对过的网桥来源。按[工作区接入](README.md)构建插件并将 Infra CLI 加入 PATH。示例只打包 MCP 和只读面板，已有扩展查询时保留 `--bridge`。发布环境通过密钥管理注入 `SERVICE_CREDENTIAL`。
+
+```bash
+export CRAWLER_ORIGIN=http://172.20.0.1:8023
+export PLATFORM_URL=http://127.0.0.1:18000
+export RELEASE_DIR="$PWD/crawler-local-release"
+python3 -IB deploy/0001_platform/prepare.py --service-origin "$CRAWLER_ORIGIN" \
+  --version 1.0.0 --release-dir "$RELEASE_DIR"
+(cd "$RELEASE_DIR" && sha256sum -c SHA256SUMS && infra service preview -f service.yaml)
+```
+
+网桥只转发已签发的服务身份及请求原始字节，扩展的持钥证明止于 Infra。v2 在管理后台分别核准 MCP 和管理 API 的实际网络目标，不要求修改代理环境变量。首次从 v1 迁入时保留原地址，待平台确认切换和实际调用通过后再处理旧配置。
+
+## 旧环境预览和发布（仅 v1）
+
+`local.py serve` 可供两个版本共用。`local.py preview` 和 `local.py publish` 仅适用于未迁入的旧服务。
+
+按[旧版接入说明](V1.md)构建插件。将 `infra` 放入 PATH 或用 `INFRA_CLI` 指定可执行文件。预览通过同目录的 [register.py](register.py) 调用 CLI 离线校验。它不读取平台状态，不向子进程传递发布令牌。归档目录必须尚不存在。
 
 ```bash
 python3 -IB deploy/0001_platform/local.py preview --gateway 172.20.0.1/16 \
@@ -63,4 +80,4 @@ systemd-run --user --collect --unit=media-local-crawler-mcp --working-directory=
   /usr/bin/python3 -IB "$dir/local.py" serve --gateway 172.20.0.1/16
 ```
 
-地址未变且版本一致时无需重复发布。网桥变更时先核对发布来源、运行策略、两处代理许可、目录及工作区绑定。恢复后复验面板和能力查询。
+地址未变且版本一致时无需重复发布。网桥变更时，v2 按新地址预览、确认影响、批准两个网络用途并重新绑定。旧环境另核对文件中的发布来源、运行策略和两处代理许可。恢复后复验面板和能力查询。

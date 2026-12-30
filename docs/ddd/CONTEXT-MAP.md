@@ -24,6 +24,6 @@
 
 ## 基线与目标
 
-现有 local 和 [media_agent 身份路径](crawler_proxy/workflow/0003-server-identity/server-identity.md)继续独立使用。Infra 模式有[隔离验收](../plan/0001_crawler_proxy/0004_infra.md#acceptance)和 [18000 只读发布记录](../plan/0001_crawler_proxy/0004_infra.md#local-release)。该记录对应文件模式。v2 迁入须以目标平台的当前版本和实际调用为准。上游依赖留在同级 [media_crawler](../../../media_crawler/README.md)。不共享用户表、跨库外键、平台登录凭据或公共账号池。
+现有 local 和 [media_agent 身份路径](crawler_proxy/workflow/0003-server-identity/server-identity.md)继续独立使用。Infra 模式有[隔离验收](../plan/0001_crawler_proxy/0004_infra.md#acceptance)和 [18000 只读发布记录](../plan/0001_crawler_proxy/0004_infra.md#local-release)。该记录对应文件模式。[v2 首次接入与迁入](../plan/0001_crawler_proxy/0004_infra.md#service-v2)已通过隔离验收。目标平台须另核对当前版本和实际调用。上游依赖留在同级 [media_crawler](../../../media_crawler/README.md)。不共享用户表、跨库外键、平台登录凭据或公共账号池。
 
 [需求](../../../../github/media_infra/docs/human/0022_crawler/0001_crawler.md) · [接入评审](../../../../github/media_infra/docs/spec/0020_media-crawler.md) · [本地启动与适配器验证](../../deploy/README.md)

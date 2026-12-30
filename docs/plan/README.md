@@ -2,7 +2,7 @@
 
 | 服务 | 当前计划 | 状态 | 规格 |
 |---|---|---|---|
-| crawler_proxy | [Infra 接入与分阶段验收](0001_crawler_proxy/0004_infra.md) | 2026-12-30 [18000 只读验收](0001_crawler_proxy/0004_infra.md#local-release)通过，真实站点与生产发布待确认 | [实现规格](../spec/0001_crawler_proxy/0006_infra.md) |
+| crawler_proxy | [Infra 接入与分阶段验收](0001_crawler_proxy/0004_infra.md) | 2026-12-31 [v2 双路径验收](0001_crawler_proxy/0004_infra.md#service-v2)已通过，保留 [18000 旧回执](0001_crawler_proxy/0004_infra.md#local-release)。未迁入持久环境 | [实现规格](../spec/0001_crawler_proxy/0006_infra.md) |
 
 ## 历史计划
 
