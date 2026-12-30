@@ -1,6 +1,6 @@
 # Media Crawler 接入 Infra 的实现规格
 
-2026-12-30 · [实际交付范围](#delivery) · [18000 只读发布](../../plan/0001_crawler_proxy/0004_infra.md#local-release) · [开发计划](../../plan/0001_crawler_proxy/0004_infra.md) · [领域边界](../../ddd/crawler_proxy/BOUNDARY.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md)
+2026-12-31 · [ServiceSpec v2 接入评审](#service-v2) · [实际交付范围](#delivery) · [18000 只读发布](../../plan/0001_crawler_proxy/0004_infra.md#local-release) · [开发计划](../../plan/0001_crawler_proxy/0004_infra.md) · [领域边界](../../ddd/crawler_proxy/BOUNDARY.md) · [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md)
 
 用户在浏览器 A 确认抖音甲的详情采集权限，提交任务 J。A 后来登录丁，J 只能继续按甲的原授权执行或停止。不得替换为丁、同一人的其他浏览器账号或另一用户的授权。调用者只看到获准的结果和账号摘要。
 
@@ -36,7 +36,7 @@
 
 ## 3. 对外接口和工具
 
-平台运行策略按最终方法与路径精确匹配。管理 API 基址 `https://crawler.example.com/v1`，使用固定路径，资源 ID 进入请求体。示例域名仅用于离线验证。
+本节列出服务协议能处理的命令。本轮只按 [v2 范围](#service-v2)开放读取，服务内具备的写命令和后续目标受各自前置条件约束。平台运行策略按最终方法与路径精确匹配。管理 API 基址 `https://crawler.example.com/v1`，使用固定路径，资源 ID 进入请求体。示例域名仅用于离线验证。
 
 | 客户端请求 | 上游 | 请求与成功结果 |
 |---|---|---|
@@ -188,7 +188,82 @@ HTTP 200。当前没有可执行的站点授权，`ready` 固定为 false。
 
 <a id="publish"></a>
 
-## 6. 发布与工作区
+<a id="service-v2"></a>
+
+## 6. ServiceSpec v2 只读接入评审
+
+**2026-12-31 · 待实施。** [跨服务评审](../../../../../github/media_infra/docs/spec/0020_media-crawler.md#crawler-v2) · [发布与三种调用时序](../../ddd/crawler_proxy/workflow/0005-infra-access/infra-access.md) · [接入标准](../../../../../github/media_infra/docs/interface/service_spec.md)
+
+保留一个公共服务 `media-crawler` 和两个业务领域。沿用提供者 `crawler-provider`。注册、审批、版本、插件分发和网络许可由现有平台管理。服务端绑定固定签发者及 JWKS，仅接收定向服务凭据。[现有发布工具](../../../deploy/0001_platform/register.py)与两份部署 YAML 仍走 v1，下文为目标输入，不表示已迁入或已开启扩展查询。
+
+### 提供者要交付的完整声明
+
+展示用来源须替换成目标环境实际可达的独立来源。原有面板和工作区迁入时沿用原地址、参数、面板和制品。以下是三个入口都已具备条件时的单份声明。若现网只有 MCP 和面板且扩展尚未准备好，首次仅省略最后一个 `source: bridge` 条目及其所属字段，随后重新提交包含全部入口的完整声明。
+
+```yaml
+apiVersion: nap.service/v2
+id: media-crawler
+label: Media Crawler
+description: 用 list_crawl_capabilities 查询当前可用的采集平台、操作和执行器就绪状态。Agent 仅能查询公开能力，不能读取个人任务、结果或发起采集。
+group: Tools
+mcp:
+  url: https://crawler.example.com/mcp
+saas_url: https://crawler.example.com/v1
+ui_panel: media-crawler
+plugin:
+  id: media-crawler-web
+  version: "1.0.0"
+  lazy: true
+  bundle: ./dist/media-crawler.js
+access:
+  - source: agent
+    operations: [list_crawl_capabilities]
+  - source: panel
+    method: GET
+    path: /v1/me
+    operations: [session.read, list_crawl_capabilities, list_crawl_jobs, get_crawl_jobs, list_crawl_results]
+  - source: panel
+    method: POST
+    path: /v1/catalog
+    operations: [list_crawl_capabilities, list_crawl_jobs, get_crawl_jobs, list_crawl_results]
+  - source: bridge
+    method: POST
+    path: /v1/catalog
+    operations: [list_crawl_site_statuses, get_crawl_site_receipt]
+```
+
+| 调用方 | 平台入口与服务端实际路由 | 服务判定 |
+|---|---|---|
+| 已绑定的 Agent | Agent Gateway 按目录转至 `POST /mcp` | [MCP](../../../crawler_proxy/biz/handler/infra/mcp.go)只暴露能力查询。`agent` 声明只写来源和操作，不配置 App 私有签名、工作区所有者或应用 ID |
+| 面板当前浏览者 | 同源 `GET /_saas/media-crawler/me` → `GET /v1/me` | [会话](../../../crawler_proxy/biz/handler/infra/access.go)要求 `session.read`，其余四项供[页面](../../../ui_crawler/src/domains/infra/lib/api.ts)判断可显示的功能 |
+| 面板当前浏览者 | 同源 `POST /_saas/media-crawler/catalog` → `POST /v1/catalog` | 这四项须在 POST 再声明并获准。服务核验实际操作、本人任务和允许输出的字段。实际收权以 POST 为准，调整展示时同步修改 GET 提示 |
+| 配对浏览器 | DPoP 请求 `POST /_saas/media-crawler/catalog` → `POST /v1/catalog` | [来源验签](../../../crawler_proxy/biz/shared/infragrant/verify.go)和[分派](../../../crawler_proxy/biz/handler/infra/infra_service.go)核对浏览器、绑定版本、原始请求字节摘要与唯一操作。只能按本人和本浏览器读取状态与精确回执 |
+
+面板带 `X-Workspace-ID` 和当前用户的网页会话。扩展向 `POST /api/bridge/workspaces` 选择普通工作区，每次另交持钥证明、启动标识、工作区及 `X-Service-Operation`，不使用网页 Cookie。请求体为至多 16 KiB 的 UTF-8 JSON。平台不解读业务字段。服务核实外层操作和请求体中的 `operation` 完全一致后才读取数据。
+
+### 迁入与审批
+
+1. **管理员**核实登记和旧服务归属。已有 ID 不另建新目录项。专用 `SERVICE_CREDENTIAL` 只交给发布任务。手工安装共享插件时的管理员身份、运行时短凭据和桌面连接凭据分别保管。
+2. **发布者**随声明提供相对路径下的单文件 JS。用通用 `infra service status --id media-crawler` 及 `infra service preview -f service.yaml` 比对当前版、候选和影响。用 `infra service submit` 指定同一文件、基准和唯一请求 ID。无当前版的旧目录以基准 0 迁入，已有当前版用实际版号。`migration=true` 须由管理员确认，不能依赖自动切换。
+3. **管理员**核对来源、MCP 与管理 API 各自的网络范围、独占插件和逐项操作。使用私网地址须分别批准两个用途。已有只读面板等价迁入时，插件应为已启用的单一归属，实际脚本、版本、面板和 `lazy` 逐项相符。变更字节必须换插件版本。切换前既有目录和安装仍可独立核对。
+4. **使用方**核对 `current` 和目录、脚本后，从原工作区与新会话分别调用。只调整已声明的调用者或网络许可可走管理员在线授权。增加来源、操作或路径需要重新发布。插件、网络和运行授权不能代替服务端业务授权。
+
+### 启用扩展的独立条件
+
+[18000 旧记录](../../plan/0001_crawler_proxy/0004_infra.md#local-release)只证明当时的任务和结果表可读。当时的库版本为 6。启用前核实当前库，应用 [000007](../../../crawler_proxy/migrations/000007_authorization_confirmed_at.up.sql)，按[列权限说明](../../../deploy/README.md#infra)只向只读角色增加状态查询所需的元数据列，并在采集服务启用 `CRAWLER_INFRA_BRIDGE`。历史记录缺少确认时刻要保持未知。不得授权读取原始账号、密文或写库。先确认实际可用，再发布 Bridge 行并授权。
+
+`CRAWLER_INFRA_MANAGE`、`CRAWLER_INFRA_EXECUTE` 保持关闭。[当前启动程序](../../../crawler_proxy/main.go)没有传入受信站点核验方，[服务装配](../../../crawler_proxy/infra.go)拒绝在此前提下启动真实执行。不得以平台登录、查询成功或一次历史回执代替站点同意。独立 App、站点写入、任务提交、取消、工作区删除钩子均不在本次声明内。
+
+### 取舍、验证与待确认
+
+- 选择一份声明按来源隔离。单独给扩展再建服务会重复配置工作区和归属。所有入口共用管理基址和面板可用性约束，撤权优先针对具体操作。服务停用独立于站点许可。
+- 以 Infra `6f476dd6`、Crawler `3533f36` 和最新接入文档核对。临时测试调用通用 CLI 的本地制品准备、服务端解析及 Identity 的在线授权计算。原只读范围生成 14 条规则，加入两项 Bridge 查询后为 16 条，其中一个来源、两个网络目标、一个插件、十二项操作。此处为声明展开数，`missing` 取决于现有批准。
+- 本地 `media-crawler-web@1.0.0` 脚本 SHA-256 为 `8c0b918258e88c9d491d5bf233e41658fb310cf59a78af999453022aef943546`，与旧发布记录一致。仍须现场核对启用状态、归属、已安装字节和网络地址。未用此声明提交平台。
+- 迁入验收应覆盖共享工作区两人隔离、同人两份浏览器隔离、跨来源拒绝、撤销一项查询仍可调用其他入口、面板停用对扩展准入的影响、旧候选与旧授权不能恢复权限。若实际环境已具备两项扩展查询，迁入应保留并分别验收。旧文件和脚本只作为未迁入环境的基线。
+
+### 历史基线 · v1 文件模式
+
+以下发布命令和策略仅适用于尚未迁入的旧环境。已由 v2 管理的服务使用上文的完整声明和在线授权。
 
 普通工作区的日常发布使用[带面板声明](../../../deploy/0001_platform/service-panel.yaml)。仅工具声明供预检和回退。两份声明均遵循 [ServiceSpec](../../../../../github/media_infra/docs/interface/service_spec.md)，共用同一服务 ID 和说明。说明进入已绑定且获准的 Agent 提示词，不能暗示工具可读取个人任务。禁用绑定、修改目标或收回 Agent 权限后，下次拉取配置应移除说明。
 
