@@ -1,4 +1,4 @@
-"""Expose Media Crawler to one local Infra Docker network or register its bridge URL."""
+"""Relay Media Crawler on a Docker network. preview/publish are v1 only. For v2 use prepare.py and infra service."""
 import argparse
 import http.client
 import http.server

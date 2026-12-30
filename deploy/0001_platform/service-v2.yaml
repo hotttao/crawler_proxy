@@ -1,0 +1,40 @@
+{
+  "apiVersion": "nap.service/v2",
+  "id": "media-crawler",
+  "label": "Media Crawler",
+  "description": "用 list_crawl_capabilities 查询当前可用的采集平台、操作和执行器就绪状态。Agent 仅能查询公开能力，不能读取个人任务、结果或发起采集。",
+  "group": "Tools",
+  "mcp": {"url": "https://crawler.example.com/mcp"},
+  "saas_url": "https://crawler.example.com/v1",
+  "ui_panel": "media-crawler",
+  "plugin": {
+    "id": "media-crawler-web",
+    "version": "1.0.0",
+    "lazy": true,
+    "bundle": "./dist/media-crawler.js"
+  },
+  "access": [
+    {
+      "source": "agent",
+      "operations": ["list_crawl_capabilities"]
+    },
+    {
+      "source": "panel",
+      "method": "GET",
+      "path": "/v1/me",
+      "operations": ["session.read", "list_crawl_capabilities", "list_crawl_jobs", "get_crawl_jobs", "list_crawl_results"]
+    },
+    {
+      "source": "panel",
+      "method": "POST",
+      "path": "/v1/catalog",
+      "operations": ["list_crawl_capabilities", "list_crawl_jobs", "get_crawl_jobs", "list_crawl_results"]
+    },
+    {
+      "source": "bridge",
+      "method": "POST",
+      "path": "/v1/catalog",
+      "operations": ["list_crawl_site_statuses", "get_crawl_site_receipt"]
+    }
+  ]
+}

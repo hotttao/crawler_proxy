@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a Media Crawler release. Only --apply contacts the platform."""
+"""Legacy ServiceSpec v1 release only. For v2 use prepare.py and infra service."""
 
 import argparse
 from contextlib import nullcontext
@@ -63,6 +63,24 @@ def origin(raw, *, service=False):
     return f"{url.scheme}://{host}" + (f":{port}" if port and port != default else "")
 
 
+def valid_version(version):
+    return re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", version) is not None
+
+
+def read_bundle(path):
+    if not path.is_file() or path.resolve() != path:
+        raise ReleaseError("Build a local plugin with npm --prefix ui_crawler run build:plugin")
+    with path.open("rb") as stream:
+        bundle = stream.read(MAX_BUNDLE + 1)
+    if not 0 < len(bundle) <= MAX_BUNDLE:
+        raise ReleaseError("Plugin bundle must be nonempty and at most 20 MiB")
+    # A build mix-up check, not a substitute for administrator review.
+    if (b"window.tos" not in bundle or b"/_saas/media-crawler" not in bundle or
+            not re.search(rb"""registerPanel\(\s*\{\s*id\s*:\s*["']media-crawler["']""", bundle)):
+        raise ReleaseError("Expected the media-crawler workspace panel bundle")
+    return bundle
+
+
 def render(service, version):
     # Only render our two checked-in declarations. Reject added targets or
     # changed panel ownership before handing the artifact to the Infra CLI.
@@ -84,17 +102,7 @@ def render(service, version):
         )
         if panel != template + expected:
             raise ReleaseError("Unexpected Media Crawler panel template")
-        path = ROOT / BUNDLE
-        if not path.is_file() or path.resolve() != path:
-            raise ReleaseError("Build a local plugin with npm --prefix ui_crawler run build:plugin")
-        with path.open("rb") as stream:
-            bundle = stream.read(MAX_BUNDLE + 1)
-        if not 0 < len(bundle) <= MAX_BUNDLE:
-            raise ReleaseError("Plugin bundle must be nonempty and at most 20 MiB")
-        # A build mix-up check, not a substitute for administrator review.
-        if (b"window.tos" not in bundle or b"/_saas/media-crawler" not in bundle or
-                not re.search(rb"""registerPanel\(\s*\{\s*id\s*:\s*["']media-crawler["']""", bundle)):
-            raise ReleaseError("Expected the media-crawler workspace panel bundle")
+        bundle = read_bundle(ROOT / BUNDLE)
         files[BUNDLE] = bundle
         template = panel.replace('version: "1.0.0"', f'version: "{version}"')
         template += f'  sha256: "{sha256(bundle).hexdigest()}"\n'
@@ -102,11 +110,21 @@ def render(service, version):
     return files
 
 
+def write_files(root, files):
+    checksums = []
+    for name, data in files.items():
+        path = root / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(data)
+        checksums.append(f"{sha256(data).hexdigest()}  {name}\n")
+    (root / "SHA256SUMS").write_text("".join(checksums), encoding="ascii")
+
+
 def release(args):
     service = origin(args.service_origin, service=True)
     platform = origin(args.platform_url) if args.platform_url or args.apply else ""
     if args.plugin != (args.version is not None) or (
-        args.plugin and not re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", args.version)
+        args.plugin and not valid_version(args.version)
     ):
         raise ReleaseError("Use --plugin together with --version and a valid plugin version")
     if args.spec_only and not args.plugin:
@@ -128,13 +146,7 @@ def release(args):
         directory = tempfile.TemporaryDirectory(prefix="media-crawler-")
     with directory as folder:
         root = Path(folder)
-        checksums = []
-        for name, data in files.items():
-            path = root / name
-            path.parent.mkdir(exist_ok=True)
-            path.write_bytes(data)
-            checksums.append(f"{sha256(data).hexdigest()}  {name}\n")
-        (root / "SHA256SUMS").write_text("".join(checksums), encoding="ascii")
+        write_files(root, files)
         command = [os.environ.get("INFRA_CLI", "infra"), "service", "apply", "-f", str(root / "service.yaml")]
         if not args.apply:
             command.append("--dry-run")
